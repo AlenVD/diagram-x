@@ -1,0 +1,122 @@
+{
+  "meta": {
+    "title": "Bond Trading: Secondary Market",
+    "subtitle": "corporate bonds · OTC · RFQ → DVP settlement",
+    "description": "How an already-issued bond changes hands: a buy-side investor requests quotes from dealers (RFQ), executes with the best one, and the trade flows through matching, reporting and delivery-versus-payment settlement. Three scenarios: happy path, a settlement fail with buy-in, and an illiquid bond that finds no quote."
+  },
+  "config": { "stepDuration": 3200 },
+  "groups": [
+    { "id": "posttrade", "label": "Post-trade", "x": 710, "y": 590, "w": 640, "h": 215 }
+  ],
+  "nodes": [
+    { "id": "investor", "label": "Buy-side Investor", "sub": "asset manager", "kind": "user", "x": 30, "y": 380,
+      "desc": "An institutional portfolio manager (pension fund, insurer, asset manager) who wants to buy or sell an existing bond. Bonds trade over-the-counter — there is no central exchange order book for most issues." },
+    { "id": "oms", "label": "OMS / Execution Desk", "sub": "orders · compliance", "kind": "service", "x": 250, "y": 380,
+      "desc": "Order Management System. Stages the order by <code>ISIN</code>, runs pre-trade compliance (mandate, counterparty and concentration limits) and records everything for the best-execution audit trail." },
+    { "id": "rfq", "label": "RFQ Platform", "sub": "multi-dealer venue", "kind": "gateway", "x": 470, "y": 380,
+      "desc": "Electronic request-for-quote venue (MarketAxess / Tradeweb / Bloomberg style). Sends the request to several dealers at once, enforces a response timer, and ranks the returned firm quotes." },
+    { "id": "dealer1", "label": "Dealer A", "sub": "sell-side market maker", "kind": "service", "x": 690, "y": 220,
+      "desc": "Investment-bank trading desk making markets in corporate bonds. Prices from current inventory (<i>axes</i>), recent TRACE prints, and the cost of hedging the position. Quotes are firm for the RFQ timer." },
+    { "id": "dealer2", "label": "Dealer B", "sub": "sell-side market maker", "kind": "service", "x": 690, "y": 500,
+      "desc": "A second dealer quoting in competition. Its price reflects its own inventory and risk appetite — competition between dealers is what keeps bid/ask spreads honest." },
+    { "id": "confirm", "label": "Trade Matching", "sub": "CTM / Oasys affirmation", "kind": "service", "x": 910, "y": 610,
+      "desc": "Post-trade matching utility (DTCC CTM / Oasys style). Both counterparties submit their version of the trade; economics — ISIN, price, size, settlement date — must match exactly, otherwise the trade <i>alleges</i> and settlement is at risk." },
+    { "id": "trace", "label": "TRACE", "sub": "post-trade tape (FINRA)", "kind": "monitor", "x": 1130, "y": 220,
+      "desc": "Trade Reporting and Compliance Engine. US corporate bond trades must be reported within 15 minutes of execution and are publicly disseminated (price, yield, capped volume) — the post-trade transparency tape that the whole market prices from." },
+    { "id": "custSeller", "label": "Seller's Custodian", "sub": "delivers bonds", "kind": "service", "x": 740, "y": 700,
+      "desc": "Custody bank safekeeping the seller's securities. Receives the settlement instruction and must have the bonds available in its account at the CSD on settlement date." },
+    { "id": "csd", "label": "CSD / Depository", "sub": "DTC / Euroclear book entry", "kind": "db", "x": 950, "y": 700,
+      "desc": "Central Securities Depository — the system of record where bonds exist as book entries. Executes DVP: debits the seller's securities account and credits the buyer's while simultaneously moving the cash leg the other way." },
+    { "id": "custBuyer", "label": "Buyer's Custodian", "sub": "delivers cash", "kind": "service", "x": 1150, "y": 700,
+      "desc": "Custody bank receiving bonds for the buyer. Must fund the cash leg — the <b>dirty price</b>: clean price × face value plus accrued interest since the last coupon." }
+  ],
+  "edges": [
+    { "id": "e1", "from": "investor", "to": "oms", "label": "buy order" },
+    { "id": "e2", "from": "oms", "to": "rfq", "label": "RFQ" },
+    { "id": "e3", "from": "rfq", "to": "dealer1", "label": "quote request" },
+    { "id": "e4", "from": "rfq", "to": "dealer2", "label": "quote request" },
+    { "id": "e5", "from": "dealer1", "to": "rfq", "label": "quote (firm)",
+      "via": [[600, 300]] },
+    { "id": "e6", "from": "dealer2", "to": "rfq", "label": "quote (firm)",
+      "via": [[600, 500]] },
+    { "id": "e7", "from": "rfq", "to": "oms", "label": "execution report",
+      "via": [[360, 460]] },
+    { "id": "e8", "from": "oms", "to": "confirm", "label": "affirm",
+      "via": [[600, 640]] },
+    { "id": "e9", "from": "dealer1", "to": "confirm", "label": "confirm" },
+    { "id": "e10", "from": "confirm", "to": "custSeller", "label": "settlement instruction" },
+    { "id": "e11", "from": "confirm", "to": "custBuyer", "label": "settlement instruction" },
+    { "id": "e12", "from": "custSeller", "to": "csd", "label": "bonds" },
+    { "id": "e13", "from": "csd", "to": "custBuyer", "label": "bonds" },
+    { "id": "e14", "from": "custBuyer", "to": "csd", "label": "cash",
+      "via": [[1136, 792]] },
+    { "id": "e15", "from": "csd", "to": "custSeller", "label": "cash",
+      "via": [[931, 792]] },
+    { "id": "e16", "from": "dealer1", "to": "trace", "label": "report (15 min)" }
+  ],
+  "scenarios": [
+    {
+      "id": "happy",
+      "title": "Happy path: RFQ to settlement",
+      "description": "An asset manager buys $10M of a liquid investment-grade corporate bond electronically: RFQ, best quote wins, trade matched and reported, then settled delivery-versus-payment on T+1. Press <b>Play</b> or step through with <b>→</b>.",
+      "steps": [
+        { "title": "Order created in the OMS", "nodes": ["investor", "oms"], "edges": ["e1"],
+          "desc": "The portfolio manager decides to buy $10M face of a corporate bond, identified by <code>ISIN</code>. The OMS runs pre-trade compliance — mandate limits, issuer concentration, counterparty limits — and stages the order for the execution desk." },
+        { "title": "RFQ sent to dealers", "nodes": ["oms", "rfq", "dealer1", "dealer2"], "edges": ["e2", "e3", "e4"],
+          "desc": "The desk sends a request-for-quote: ISIN, size ($10M) and side (buy) go to several dealers simultaneously. Dealers typically have a few minutes to answer, and each answer is a <b>firm</b> quote they must honor if clicked." },
+        { "title": "Dealers stream quotes", "nodes": ["dealer1", "dealer2", "rfq"], "edges": ["e5", "e6"],
+          "desc": "Each dealer prices from its inventory (<i>axes</i>), recent TRACE prints and hedging cost. Dealer A offers <b>99.42</b>, Dealer B <b>99.55</b> — prices are in percent of face value. A lower offer is better for a buyer." },
+        { "title": "Best price wins — executed", "nodes": ["rfq", "oms", "dealer1"], "edges": ["e7"],
+          "desc": "The trader clicks Dealer A's 99.42 — the platform returns an execution report and the trade is done. Note: 99.42 is the <b>clean price</b>; accrued interest since the last coupon is added at settlement to form the <b>dirty price</b>. The venue keeps the best-execution audit trail." },
+        { "title": "Confirmation & matching", "nodes": ["oms", "dealer1", "confirm"], "edges": ["e8", "e9"],
+          "desc": "Both sides submit their version of the trade to the matching utility. The economics — ISIN, price, size, settlement date T+1 — must match exactly; a mismatch leaves the trade <i>alleged</i> and is an early warning of a settlement fail." },
+        { "title": "Reported to TRACE", "nodes": ["dealer1", "trace"], "edges": ["e16"],
+          "desc": "Within 15 minutes the dealer reports the trade to TRACE, which disseminates price, yield and (capped) volume publicly. This post-trade transparency is what other market participants use to price the next trade in the same bond." },
+        { "title": "Settlement instructions", "nodes": ["confirm", "custBuyer", "custSeller"], "edges": ["e10", "e11"],
+          "desc": "The matched trade generates instructions to both custodians: deliver $10M face of the ISIN against cash equal to the dirty price — <code>99.42% × $10M + accrued interest</code> — on T+1." },
+        { "title": "DVP settlement on T+1", "nodes": ["custSeller", "csd", "custBuyer"], "edges": ["e12", "e13", "e14", "e15"],
+          "desc": "At the CSD, bonds and cash move <b>simultaneously</b> (delivery-versus-payment): bonds are debited from the seller's account and credited to the buyer's, while the cash leg moves the opposite way. Atomicity means neither side can lose both legs — no principal risk. Trade complete." }
+      ]
+    },
+    {
+      "id": "fail",
+      "title": "Settlement fail & buy-in",
+      "description": "The same trade is executed, but on settlement date the seller's custodian doesn't have the bonds. DVP atomicity blocks both legs, penalties accrue, and the buyer can force a buy-in to source the bonds elsewhere.",
+      "steps": [
+        { "title": "Trade matched, awaiting T+1", "nodes": ["confirm", "custSeller"], "edges": ["e10"],
+          "desc": "Same trade as the happy path: executed at 99.42, matched, and the instruction to deliver $10M face of the bond has reached Dealer A's custodian. Everything now depends on settlement date." },
+        { "title": "Seller short of bonds", "nodes": ["custSeller"], "edges": [],
+          "desc": "On settlement morning the custodian's account doesn't hold the bonds — Dealer A sold inventory it was itself due to receive, and <i>that</i> delivery failed. Fails cascade: one broken leg can chain through many trades. The instruction sits in status <code>insufficient securities</code>." },
+        { "title": "Fail at the CSD", "nodes": ["custSeller", "csd"], "edges": ["e12"],
+          "desc": "The delivery instruction cannot settle — there are no bonds to debit. It recycles and retries in each settlement cycle instead of disappearing, but until bonds arrive the trade stays in fail." },
+        { "title": "Cash leg blocked too", "nodes": ["custBuyer", "csd", "custSeller"], "edges": ["e14", "e15"],
+          "desc": "DVP atomicity cuts both ways: the buyer's cash is never debited. The buyer keeps its money but doesn't own the bond — and is exposed to <b>replacement cost</b>: if the bond rallies in the meantime, re-buying it costs more." },
+        { "title": "Fail penalties accrue", "nodes": ["custSeller", "csd"], "edges": ["e12"],
+          "desc": "Many regimes charge the failing participant daily cash penalties (CSDR in Europe; TMPG-style fails charges in US Treasuries). Penalties accrue for every day the fail persists and are collected automatically — settlement discipline with real teeth." },
+        { "title": "Buy-in triggered", "nodes": ["investor", "custBuyer"], "edges": [],
+          "desc": "After the contractual extension period the buyer can initiate a <b>buy-in</b>: its agent purchases the bonds from a third party in the open market. The failing seller must pay any price difference plus costs — it sold at 99.42, so a buy-in at 100.10 comes out of its pocket." },
+        { "title": "Late settlement", "nodes": ["custSeller", "csd", "custBuyer"], "edges": ["e12", "e13", "e14", "e15"],
+          "desc": "The buy-in bonds (or the long-delayed original delivery) finally allow DVP to complete. Penalties and buy-in costs are settled between the parties. Takeaway: in bond markets, <i>settlement</i> — not execution — is where operational risk lives." }
+      ]
+    },
+    {
+      "id": "nofill",
+      "title": "No fill: illiquid bond",
+      "description": "The investor wants an off-the-run bond that barely trades. The RFQ finds no acceptable quote, expires unfilled, and the desk falls back to working the order by voice over days.",
+      "steps": [
+        { "title": "Order: off-the-run bond", "nodes": ["investor", "oms"], "edges": ["e1"],
+          "desc": "The PM wants $5M of an old, off-the-run issue: small outstanding amount, held mostly by buy-and-hold investors, quoted only a few times a week. Compliance passes — the problem is finding a seller, not permission." },
+        { "title": "RFQ goes out", "nodes": ["oms", "rfq", "dealer1", "dealer2"], "edges": ["e2", "e3", "e4"],
+          "desc": "The desk sends the RFQ to the usual dealers. For illiquid bonds, hit rates drop sharply — some desks allow RFQ-to-one or skip the platform entirely for names like this." },
+        { "title": "Dealers decline or go wide", "nodes": ["dealer1", "dealer2", "rfq"], "edges": ["e5", "e6"],
+          "desc": "Dealer A declines: no inventory and no easy hedge. Dealer B answers 98.10 — about 40 cents wide of the composite price, charging for the risk of holding a bond it can't quickly resell. Neither quote is acceptable." },
+        { "title": "RFQ expires — no trade", "nodes": ["rfq", "oms"], "edges": ["e7"],
+          "desc": "The timer lapses and the RFQ dies unfilled; the execution report says <code>no fill</code>. Clicking Dealer B's wide offer would lock in an instant loss against composite — liquidity, not price level, is the binding constraint." },
+        { "title": "Fallback: voice, as agent", "nodes": ["investor", "oms", "dealer1"], "edges": [],
+          "desc": "The trader picks up the phone. Dealer A agrees to <b>work the order as agent</b>: quietly calling likely holders over days, sourcing bonds without broadcasting intent. A large share of corporate-bond volume still trades by voice for exactly this reason." },
+        { "title": "Outcomes", "nodes": [], "edges": [],
+          "desc": "Possible endings: filled over days near fair value via the voice order; routed to a portfolio trade or an all-to-all venue where another buy-sider crosses it; or simply passed. Lesson: in bond markets the first question is not <i>at what price</i> but <i>does a counterparty exist at all</i>." }
+      ]
+    }
+  ]
+}

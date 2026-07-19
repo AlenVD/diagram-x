@@ -1,0 +1,124 @@
+{
+  "meta": {
+    "title": "MCP ReAct Agent · Windows Desktop Automation",
+    "subtitle": "chat · reasoning loop · win32 MCP tools",
+    "description": "A user asks a chat assistant to <b>research a Windows desktop app</b>. A ReAct agent reasons (Thought → Act → Observe) and drives the app through an MCP server built on win32/ctypes: launch it, interact with controls, screenshot the UI, and diff state changes to analyze what each action does. Three scenarios: the happy-path research, an ambiguous instruction the agent must clarify, and a multi-step research loop that iterates over the UI."
+  },
+  "config": { "stepDuration": 3000 },
+  "groups": [
+    { "id": "agent", "label": "agent runtime · ReAct loop", "x": 430, "y": 90, "w": 380, "h": 480 },
+    { "id": "mcp", "label": "MCP server · win32 / ctypes", "x": 870, "y": 90, "w": 400, "h": 480 }
+  ],
+  "nodes": [
+    { "id": "user", "label": "User", "sub": "natural language ask", "kind": "user", "x": 30, "y": 180,
+      "desc": "The person asking the agent to research a Windows desktop application — e.g. <i>“figure out what the Settings panel does in the Foo app”</i>." },
+    { "id": "ui", "label": "Chat UI", "sub": "streaming + traces", "kind": "browser", "x": 30, "y": 360,
+      "desc": "Web chat client. Streams the agent's final answer and exposes an expandable trace of Thought / Act / Observe rounds for debugging." },
+    { "id": "guard", "label": "Guardrails", "sub": "prompt + scope", "kind": "auth", "x": 250, "y": 270,
+      "desc": "Screens the ask for prompt-injection and policy (e.g. <i>“delete files”</i> is refused). Also enforces the app-scope allowlist — only the named Windows app may be driven." },
+    { "id": "agent", "label": "ReAct Agent", "sub": "reason · act · observe", "kind": "agent", "x": 470, "y": 270,
+      "desc": "The reasoning core. Each round emits a <b>Thought</b> (what to do next), an <b>Act</b> (an MCP tool call), and incorporates the <b>Observation</b> (tool result) into its context. Loops until the research goal is met or a turn limit fires." },
+    { "id": "llm", "label": "Reasoning LLM", "sub": "tool-use model", "kind": "llm", "x": 690, "y": 180,
+      "desc": "The model powering the ReAct loop. Trained for tool-calling: emits structured tool invocations, not free text. Consumes screenshots as vision input alongside the UI tree." },
+    { "id": "memory", "label": "Scratchpad", "sub": "trace + screenshots", "kind": "db", "x": 690, "y": 420,
+      "desc": "Per-task memory: the running list of Thoughts, Acts, Observations, and every screenshot capture. This is what the LLM reads each round — the working context, not long-term memory." },
+    { "id": "gateway", "label": "MCP Gateway", "sub": "tool router", "kind": "gateway", "x": 890, "y": 270,
+      "desc": "The MCP client side inside the agent runtime. Serializes tool calls, transports them to the MCP server, and returns Observations. One connection per task; tools are exposed as MCP resources/actions." },
+    { "id": "launch", "label": "Open / Launch", "sub": "start the .exe", "kind": "function", "x": 1110, "y": 120,
+      "desc": "MCP tool: <code>open_app(path)</code>. Spawns the Windows process via win32 <code>CreateProcess</code>, waits for the main window handle, returns window HWND + PID. Idempotent — a second call returns the existing handle." },
+    { "id": "interact", "label": "Interact", "sub": "click · type · key", "kind": "function", "x": 1110, "y": 240,
+      "desc": "MCP tool: <code>click</code>, <code>type_text</code>, <code>press_key</code>, <code>scroll</code>. Targets elements by HWND or UI-automation node id. Each action blocks until the window is idle again." },
+    { "id": "observe", "label": "Screenshot + UITree", "sub": "vision + a11y tree", "kind": "monitor", "x": 1110, "y": 360,
+      "desc": "MCP tool: <code>screenshot()</code> and <code>get_ui_tree()</code>. Captures a PNG and the Win32/UI-automation accessibility tree — control names, roles, rects. The agent reads both; the LLM uses the image directly." },
+    { "id": "diff", "label": "Diff / Compare", "sub": "before vs after", "kind": "llm", "x": 1110, "y": 480,
+      "desc": "MCP tool: <code>diff_states(before, after)</code>. Compares two screenshots + UI trees captured around an action and returns a structured list of what changed — new dialogs, toggled checkboxes, value edits. This is the <b>analyze changes</b> step." },
+    { "id": "winapp", "label": "Windows Desktop App", "sub": "target · native UI", "kind": "k8s", "x": 1110, "y": 620,
+      "desc": "The native Windows application under study. The MCP server drives it directly through the win32 API — no browser, no WebDriver. State lives here; the agent only ever observes it through the tools." }
+  ],
+  "edges": [
+    { "id": "e1", "from": "user", "to": "ui", "label": "asks" },
+    { "id": "e2", "from": "ui", "to": "guard", "label": "prompt" },
+    { "id": "e3", "from": "guard", "to": "agent", "label": "scoped ask" },
+    { "id": "e4", "from": "agent", "to": "llm", "label": "reason" },
+    { "id": "e5", "from": "agent", "to": "memory", "label": "trace" },
+    { "id": "e6", "from": "agent", "to": "gateway", "label": "tool call" },
+    { "id": "e7", "from": "gateway", "to": "launch", "label": "open_app" },
+    { "id": "e8", "from": "gateway", "to": "interact", "label": "click / type" },
+    { "id": "e9", "from": "gateway", "to": "observe", "label": "screenshot / tree" },
+    { "id": "e10", "from": "gateway", "to": "diff", "label": "diff_states" },
+    { "id": "e11", "from": "launch", "to": "winapp", "label": "spawn", "kind": "async" },
+    { "id": "e12", "from": "interact", "to": "winapp", "label": "drive", "kind": "async" },
+    { "id": "e13", "from": "observe", "to": "winapp", "label": "capture", "kind": "async" },
+    { "id": "e14", "from": "winapp", "to": "diff", "label": "state", "kind": "async",
+      "via": [[1290, 700], [1290, 540]] },
+    { "id": "e15", "from": "diff", "to": "agent", "label": "observation", "kind": "async",
+      "via": [[870, 500], [870, 360]] },
+    { "id": "e16", "from": "observe", "to": "agent", "label": "observation", "kind": "async",
+      "via": [[870, 360], [870, 300]] },
+    { "id": "e17", "from": "agent", "to": "ui", "label": "stream answer", "kind": "async",
+      "via": [[470, 600], [250, 600]] }
+  ],
+  "scenarios": [
+    {
+      "id": "happy",
+      "title": "Happy path — research the app",
+      "description": "A clear ask: <i>“research the Foo app's Settings panel and report what each toggle does.”</i> The agent runs a single Thought→Act→Observe round per UI step and synthesizes a report.",
+      "steps": [
+        { "title": "User asks", "nodes": ["user", "ui"], "edges": ["e1"],
+          "desc": "The user types <i>“research the Foo app's Settings panel and report what each toggle does”</i>. A clear, scoped ask — the agent can proceed without clarification." },
+        { "title": "Guardrails scope the task", "nodes": ["ui", "guard", "agent"], "edges": ["e2", "e3"],
+          "desc": "Guardrails pass the prompt and bind the agent's scope to the <code>Foo.exe</code> allowlist entry. The agent receives the sanitized, scoped ask." },
+        { "title": "Thought: launch first", "nodes": ["agent", "llm"], "edges": ["e4"],
+          "desc": "Round 1 Thought: <i>“I need the app open before I can inspect Settings.”</i> The LLM emits an <code>open_app</code> tool call — reasoning picks the obvious first act." },
+        { "title": "Act: open the app", "nodes": ["agent", "gateway", "launch", "winapp"], "edges": ["e6", "e7", "e11"],
+          "desc": "The tool call routes through the MCP gateway to <code>open_app('Foo.exe')</code>. win32 <code>CreateProcess</code> spawns the process; the main window HWND comes back as the observation." },
+        { "title": "Observe: capture Settings", "nodes": ["agent", "gateway", "observe", "winapp"], "edges": ["e6", "e9", "e13", "e16"],
+          "desc": "Round 2: the agent calls <code>screenshot</code> + <code>get_ui_tree</code> after navigating to Settings. The PNG and the accessibility tree (control names, roles, rects) flow back as the Observation." },
+        { "title": "Act + Diff per toggle", "nodes": ["agent", "gateway", "interact", "diff"], "edges": ["e6", "e8", "e10", "e15"],
+          "desc": "For each toggle the agent clicks, then diffs before/after. <code>diff_states</code> returns what changed — the toggle's value, any dependent controls that appeared. This is the <b>analyze changes</b> loop." },
+        { "title": "Synthesize report", "nodes": ["agent", "ui", "user"], "edges": ["e17"],
+          "desc": "Once every toggle is characterized, the LLM composes the report: <i>“Settings has 5 toggles: Dark mode, Auto-update, Telemetry, Notifications, Hardware accel. Here's what each does…”</i> streamed with the trace." }
+      ]
+    },
+    {
+      "id": "ambiguous",
+      "title": "Ambiguous instruction",
+      "description": "The ask is vague: <i>“check the Windows app”</i>. The agent must either clarify with the user or make a guarded assumption and validate before committing to destructive actions.",
+      "steps": [
+        { "title": "Vague ask arrives", "nodes": ["user", "ui", "guard", "agent"], "edges": ["e1", "e2", "e3"],
+          "desc": "<i>“check the Windows app”</i> — no target named, no goal stated. Guardrails can't bind a scope; the agent receives an under-specified task." },
+        { "title": "Thought: detect ambiguity", "nodes": ["agent", "llm"], "edges": ["e4"],
+          "desc": "Round 1 Thought: <i>“Which app, and what does ‘check’ mean? Two unknowns. I'll ask for the app name and the research goal.”</i> The LLM emits a clarifying question rather than a tool call." },
+        { "title": "Ask the user", "nodes": ["agent", "ui", "user"], "edges": ["e17"],
+          "desc": "The agent streams back: <i>“Which app should I open, and what should I look for — settings, behavior, a specific bug?”</i> No tool fires yet — ReAct allows a clarification round." },
+        { "title": "User refines the goal", "nodes": ["user", "ui", "agent"], "edges": ["e1", "e3"],
+          "desc": "The user replies <i>“Foo.exe — find what the Notifications toggle actually changes.”</i> Now the task is scoped: one app, one toggle, one hypothesis." },
+        { "title": "Guarded assumption + launch", "nodes": ["agent", "gateway", "launch", "winapp"], "edges": ["e6", "e7", "e11"],
+          "desc": "The agent assumes <i>“Notifications</i> controls in-app toast popups” and proceeds. Guardrails confirm <code>Foo.exe</code> is allowlisted; <code>open_app</code> runs." },
+        { "title": "Validate with diff", "nodes": ["agent", "gateway", "interact", "diff", "winapp"], "edges": ["e6", "e8", "e10", "e14", "e15"],
+          "desc": "The agent captures baseline, toggles Notifications off, then diffs. If the diff shows a toast-suppression flag changed — assumption validated. If nothing changes, the agent reports back rather than guessing." }
+      ]
+    },
+    {
+      "id": "loop",
+      "title": "Multi-step research loop",
+      "description": "The ReAct cycle is the point: Thought → Act → Observe repeats across several UI regions. This scenario surfaces the loop explicitly — three rounds, then a synthesis.",
+      "steps": [
+        { "title": "Goal: map the whole app", "nodes": ["user", "ui", "agent"], "edges": ["e1", "e3"],
+          "desc": "<i>“Map every panel of the Foo app and what each control does.”</i> A task that can't be done in one round — the agent must iterate." },
+        { "title": "Round 1: open + capture", "nodes": ["agent", "llm", "gateway", "launch", "observe"], "edges": ["e4", "e6", "e7", "e9", "e11"],
+          "desc": "Thought: <i>“Start at the top — launch and screenshot the main window.”</i> Act: <code>open_app</code> + <code>screenshot</code>. Observe: main window with a menu bar and three top-level entries." },
+        { "title": "Round 2: navigate + observe", "nodes": ["agent", "gateway", "interact", "observe", "winapp"], "edges": ["e6", "e8", "e9", "e12", "e13", "e16"],
+          "desc": "Thought: <i>“Open the File menu and capture.”</i> Act: <code>click('File')</code> then <code>screenshot</code> + <code>get_ui_tree</code>. Observe: 4 menu items, one disabled (greyed). Scratchpad now holds 2 captures." },
+        { "title": "Round 3: diff + analyze", "nodes": ["agent", "gateway", "interact", "diff", "winapp"], "edges": ["e6", "e8", "e10", "e12", "e14", "e15"],
+          "desc": "Thought: <i>“Click ‘Export’ and see what changes.”</i> Act: <code>click</code> + <code>diff_states</code>. Observe: a save dialog appeared with 3 format radios — the agent logs this as the Export behavior." },
+        { "title": "Adjust & continue", "nodes": ["agent", "llm", "memory"], "edges": ["e4", "e5"],
+          "desc": "The LLM reads the scratchpad (3 rounds, 3 captures, 1 diff) and decides <i>“two menus left — repeat the navigate-observe-diff pattern for each.”</i> The loop continues up to a turn cap (e.g. 15)." },
+        { "title": "Turn limit reached", "nodes": ["agent", "memory"], "edges": ["e5"],
+          "desc": "After N rounds the scratchpad is full and the turn budget is spent. The agent stops iterating — no more tool calls — and moves to synthesis." },
+        { "title": "Synthesize the map", "nodes": ["agent", "ui", "user"], "edges": ["e17"],
+          "desc": "From the accumulated traces and diffs the LLM writes the app map: panels, controls, what each does, and any oddities (the disabled menu item, the Export formats). Streamed with the full trace attached." }
+      ]
+    }
+  ]
+}

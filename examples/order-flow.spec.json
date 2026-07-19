@@ -1,0 +1,116 @@
+{
+  "meta": {
+    "title": "Order Processing Platform",
+    "subtitle": "microservices · event-driven",
+    "description": "A classical event-driven order system: synchronous REST at the edge, a saga-orchestrating Order Service, and async fulfillment over Kafka. Three scenarios: happy path, payment declined with retry, and out-of-stock rejection."
+  },
+  "config": { "stepDuration": 3000 },
+  "groups": [
+    { "id": "vpc", "label": "AWS VPC · prod", "x": 215, "y": 110, "w": 1120, "h": 545 }
+  ],
+  "nodes": [
+    { "id": "customer", "label": "Customer", "sub": "web / mobile", "kind": "user", "x": 30, "y": 380,
+      "desc": "The end user placing an order through the storefront. Talks only to the API Gateway over TLS." },
+    { "id": "gateway", "label": "API Gateway", "sub": "REST · TLS", "kind": "api", "x": 250, "y": 380,
+      "desc": "Single entry point. Terminates TLS, rate-limits, routes to services, and delegates auth via JWT verification." },
+    { "id": "auth", "label": "Auth Service", "sub": "JWT verify", "kind": "auth", "x": 250, "y": 200,
+      "desc": "Validates access tokens and issues short-lived JWTs. Gateway calls it on unauthenticated requests." },
+    { "id": "orders", "label": "Order Service", "sub": "saga orchestrator", "kind": "service", "x": 470, "y": 380,
+      "desc": "Owns the order aggregate. Orchestrates the checkout saga: reserve stock → authorize payment → publish event. Runs compensations on failure." },
+    { "id": "db-orders", "label": "Orders DB", "sub": "PostgreSQL", "kind": "db", "x": 470, "y": 560,
+      "desc": "System of record for orders. Status transitions: CREATED → PAID → FULFILLED, or FAILED / CANCELLED." },
+    { "id": "inventory", "label": "Inventory", "sub": "stock mgmt", "kind": "service", "x": 690, "y": 220,
+      "desc": "Tracks stock levels and performs atomic reservations. Uses Redis as a read-through cache for hot SKUs." },
+    { "id": "cache", "label": "Redis", "sub": "stock cache", "kind": "cache", "x": 910, "y": 220,
+      "desc": "Caches stock counters with short TTLs. Reservations are confirmed against the real store on conflict." },
+    { "id": "payments", "label": "Payment Service", "sub": "PCI scoped", "kind": "service", "x": 690, "y": 520,
+      "desc": "Wraps the payment provider. Handles authorization, capture, refunds, and idempotent retries. The only service holding card data." },
+    { "id": "kafka", "label": "Kafka", "sub": "order events", "kind": "stream", "x": 910, "y": 390,
+      "desc": "Event backbone. Topic <code>orders</code> carries OrderCreated / OrderFailed events. Decouples checkout from fulfillment." },
+    { "id": "worker", "label": "Fulfillment", "sub": "consumer", "kind": "service", "x": 1130, "y": 390,
+      "desc": "Consumes order events, picks/packs via the warehouse API, and updates tracking state." },
+    { "id": "notify", "label": "Notification", "sub": "email / SMS", "kind": "email", "x": 1130, "y": 530,
+      "desc": "Sends transactional messages: confirmation, failure with retry link, or cancellation." },
+    { "id": "stripe", "label": "Stripe", "sub": "3rd party PSP", "kind": "external", "x": 910, "y": 675,
+      "desc": "External payment provider. Authorizations can be retried safely with idempotency keys." },
+    { "id": "monitor", "label": "Observability", "sub": "logs · traces", "kind": "monitor", "x": 470, "y": 150,
+      "desc": "Central telemetry: structured logs, metrics, and distributed traces with the order-id as correlation key." }
+  ],
+  "edges": [
+    { "id": "e1", "from": "customer", "to": "gateway", "label": "POST /orders" },
+    { "id": "e2", "from": "gateway", "to": "auth", "label": "verify JWT" },
+    { "id": "e3", "from": "gateway", "to": "orders", "label": "create order" },
+    { "id": "e4", "from": "orders", "to": "db-orders", "label": "persist" },
+    { "id": "e5", "from": "orders", "to": "inventory", "label": "reserve stock" },
+    { "id": "e6", "from": "inventory", "to": "cache", "label": "stock lookup" },
+    { "id": "e7", "from": "orders", "to": "payments", "label": "authorize" },
+    { "id": "e8", "from": "payments", "to": "stripe", "label": "charge card" },
+    { "id": "e9", "from": "orders", "to": "kafka", "label": "OrderCreated", "kind": "async" },
+    { "id": "e10", "from": "kafka", "to": "worker", "label": "consume", "kind": "async" },
+    { "id": "e11", "from": "worker", "to": "notify", "label": "confirmation" },
+    { "id": "e12", "from": "notify", "to": "customer", "label": "order email", "kind": "async",
+      "via": [[700, 775], [300, 775]] },
+    { "id": "e13", "from": "orders", "to": "monitor", "label": "telemetry", "kind": "async" }
+  ],
+  "scenarios": [
+    {
+      "id": "happy",
+      "title": "Happy path",
+      "description": "A normal purchase: the customer checks out, stock is reserved, payment is authorized, and fulfillment happens asynchronously over Kafka. Press <b>Play</b> or step through with <b>→</b>.",
+      "steps": [
+        { "title": "Customer places the order", "nodes": ["customer", "gateway"], "edges": ["e1"],
+          "desc": "The customer submits the cart as <code>POST /orders</code>. The gateway terminates TLS and applies rate limiting before anything touches the inside of the system." },
+        { "title": "Authentication", "nodes": ["gateway", "auth"], "edges": ["e2"],
+          "desc": "The gateway verifies the JWT with the Auth Service. A 401 here ends the flow — the request never reaches the Order Service." },
+        { "title": "Order created & persisted", "nodes": ["orders", "db-orders"], "edges": ["e3", "e4"],
+          "desc": "Order Service creates the aggregate in status <code>CREATED</code> and persists it. From here on, every transition is a saga step with a compensation." },
+        { "title": "Stock reservation", "nodes": ["orders", "inventory", "cache"], "edges": ["e5", "e6"],
+          "desc": "Inventory checks the Redis stock cache and reserves the items atomically. If stock were zero, the saga would compensate and cancel the order (see the <b>Out of stock</b> scenario)." },
+        { "title": "Payment authorization", "nodes": ["orders", "payments", "stripe"], "edges": ["e7", "e8"],
+          "desc": "Payment Service authorizes via Stripe with an idempotency key, so a network retry can never double-charge. On success the order becomes <code>PAID</code>." },
+        { "title": "Order event published", "nodes": ["orders", "kafka"], "edges": ["e9"],
+          "desc": "The checkout saga commits by publishing <code>OrderCreated</code> to Kafka. The synchronous part is done — the customer already has an order confirmation." },
+        { "title": "Async fulfillment", "nodes": ["kafka", "worker"], "edges": ["e10"],
+          "desc": "The Fulfillment consumer picks up the event and starts pick & pack. Being event-driven, checkout latency doesn't depend on the warehouse." },
+        { "title": "Customer notified", "nodes": ["worker", "notify", "customer"], "edges": ["e11", "e12"],
+          "desc": "Notification Service sends the confirmation email with tracking info. End state: order <code>PAID → FULFILLED</code>, customer happy." }
+      ]
+    },
+    {
+      "id": "declined",
+      "title": "Payment declined",
+      "description": "The card is declined on the first attempt. The order is marked failed, the customer retries with a new card, and the saga resumes without creating a duplicate order.",
+      "steps": [
+        { "title": "Order placed", "nodes": ["customer", "gateway", "orders"], "edges": ["e1", "e3"],
+          "desc": "Same start as the happy path — order created in status <code>CREATED</code>, stock reserved." },
+        { "title": "Payment attempt", "nodes": ["orders", "payments"], "edges": ["e7"],
+          "desc": "The saga reaches the payment step. Payment Service calls Stripe with idempotency key <code>order-123-v1</code>." },
+        { "title": "Card declined", "nodes": ["payments", "stripe"], "edges": ["e8"],
+          "desc": "Stripe returns <code>card_declined / insufficient_funds</code>. This is a business failure, not a crash — no retry storm, the service maps it to a clean <code>PaymentFailed</code> result." },
+        { "title": "Order marked FAILED", "nodes": ["orders", "db-orders"], "edges": ["e4"],
+          "desc": "The saga compensates: stock reservation is released and the order transitions to <code>PAYMENT_FAILED</code>. Nothing is charged, nothing is shipped." },
+        { "title": "Customer retries", "nodes": ["customer", "gateway", "payments"], "edges": ["e1", "e7"],
+          "desc": "The customer updates the card and hits <b>retry</b> on the same order. The idempotency key moves to <code>order-123-v2</code> — no duplicate order is created." },
+        { "title": "Saga resumes", "nodes": ["payments", "stripe", "kafka"], "edges": ["e8", "e9"],
+          "desc": "Second authorization succeeds, the order flips to <code>PAID</code>, and <code>OrderCreated</code> is published — from here it merges back into the happy path." }
+      ]
+    },
+    {
+      "id": "oos",
+      "title": "Out of stock",
+      "description": "The requested SKU is sold out. The saga compensates before any money moves, and the customer is notified asynchronously.",
+      "steps": [
+        { "title": "Order placed", "nodes": ["customer", "gateway", "orders"], "edges": ["e1", "e3"],
+          "desc": "The order is created in status <code>CREATED</code>. Payment has not been touched yet — stock comes first in this saga." },
+        { "title": "Stock check", "nodes": ["orders", "inventory"], "edges": ["e5"],
+          "desc": "Order Service asks Inventory to reserve the items." },
+        { "title": "Cache says zero", "nodes": ["inventory", "cache"], "edges": ["e6"],
+          "desc": "The stock counter for the SKU is 0. A defensive check against the store confirms: genuinely sold out, not a stale cache." },
+        { "title": "Compensation & cancel", "nodes": ["orders", "db-orders"], "edges": ["e4"],
+          "desc": "The saga aborts: the order transitions to <code>CANCELLED</code>. Because payment runs <i>after</i> stock reservation, no refund is needed — ordering of saga steps is chosen to minimize compensations." },
+        { "title": "Customer notified", "nodes": ["orders", "kafka", "worker", "notify", "customer"], "edges": ["e9", "e10", "e11", "e12"],
+          "desc": "An <code>OrderFailed</code> event goes to Kafka; the Notification Service emails the customer with alternatives and a back-in-stock alert." }
+      ]
+    }
+  ]
+}

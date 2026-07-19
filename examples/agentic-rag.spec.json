@@ -1,0 +1,116 @@
+{
+  "meta": {
+    "title": "Agentic RAG Assistant",
+    "subtitle": "planner · tools · reranker",
+    "description": "An agentic retrieval-augmented assistant: a guardrailed entry, an orchestrator agent with a planner LLM, parallel tools (vector store, web search, SQL), a reranker, and an answer composer. Three scenarios: simple Q&A, multi-hop research, and a semantic cache hit."
+  },
+  "config": { "stepDuration": 3000 },
+  "groups": [
+    { "id": "runtime", "label": "agent runtime", "x": 440, "y": 90, "w": 440, "h": 480 }
+  ],
+  "nodes": [
+    { "id": "user", "label": "User", "sub": "asks in natural language", "kind": "user", "x": 30, "y": 180,
+      "desc": "The person asking questions — from simple lookups to multi-part research questions." },
+    { "id": "ui", "label": "Chat UI", "sub": "streaming", "kind": "browser", "x": 30, "y": 360,
+      "desc": "Web chat client. Renders token-streamed answers with citations and follow-up suggestions." },
+    { "id": "guard", "label": "Guardrails", "sub": "PII + policy", "kind": "auth", "x": 250, "y": 270,
+      "desc": "Input/output filters: PII redaction, prompt-injection screening, topic policy. Blocks or sanitizes before the agent ever sees the prompt." },
+    { "id": "orch", "label": "Orchestrator", "sub": "agent loop", "kind": "agent", "x": 470, "y": 270,
+      "desc": "The agent runtime (LangGraph-style state machine). Decides when to plan, which tools to call, when to reflect, and when to answer." },
+    { "id": "cache", "label": "Semantic Cache", "sub": "answer reuse", "kind": "cache", "x": 470, "y": 470,
+      "desc": "Embedding-based cache of previous answers. A similarity score above threshold (~0.92) short-circuits the whole agent loop." },
+    { "id": "planner", "label": "Planner", "sub": "GPT-4o", "kind": "llm", "x": 690, "y": 120,
+      "desc": "Decomposes the question into sub-tasks, picks tools, and reflects on whether retrieved evidence is sufficient or another hop is needed." },
+    { "id": "memory", "label": "Memory Store", "sub": "state + history", "kind": "db", "x": 690, "y": 420,
+      "desc": "Conversation state and long-term memory: past turns, user preferences, intermediate agent notes." },
+    { "id": "vector", "label": "Vector Store", "sub": "pgvector", "kind": "db", "x": 890, "y": 40,
+      "desc": "Embeddings index over the knowledge base. Returns top-N candidate chunks for semantic similarity." },
+    { "id": "web", "label": "Web Search", "sub": "fresh info", "kind": "search", "x": 890, "y": 220,
+      "desc": "External search tool for anything not in the knowledge base or newer than the last index build." },
+    { "id": "sql", "label": "SQL DB", "sub": "analytics", "kind": "db", "x": 890, "y": 400,
+      "desc": "Structured data source. The agent generates SQL from the question when numbers or records are needed." },
+    { "id": "rerank", "label": "Reranker", "sub": "cross-encoder", "kind": "llm", "x": 1110, "y": 150,
+      "desc": "Re-scores all retrieved candidates against the question with a cross-encoder — much more precise than bi-encoder similarity, too slow for first-stage retrieval." },
+    { "id": "composer", "label": "Composer", "sub": "answer + citations", "kind": "llm", "x": 1110, "y": 330,
+      "desc": "Writes the final answer from the top-k evidence only, with inline citations. Refuses when evidence is insufficient." }
+  ],
+  "edges": [
+    { "id": "f1", "from": "user", "to": "ui", "label": "asks" },
+    { "id": "f2", "from": "ui", "to": "guard", "label": "prompt" },
+    { "id": "f3", "from": "guard", "to": "orch", "label": "sanitized" },
+    { "id": "f4", "from": "orch", "to": "cache", "label": "semantic lookup" },
+    { "id": "f5", "from": "orch", "to": "planner", "label": "plan / replan" },
+    { "id": "f6", "from": "orch", "to": "memory", "label": "state" },
+    { "id": "f7", "from": "orch", "to": "vector", "label": "embed query" },
+    { "id": "f8", "from": "orch", "to": "web", "label": "web query" },
+    { "id": "f9", "from": "orch", "to": "sql", "label": "generated SQL" },
+    { "id": "f10", "from": "vector", "to": "rerank", "label": "candidates" },
+    { "id": "f11", "from": "web", "to": "rerank", "label": "results" },
+    { "id": "f12", "from": "sql", "to": "rerank", "label": "rows" },
+    { "id": "f13", "from": "rerank", "to": "composer", "label": "top-k" },
+    { "id": "f14", "from": "composer", "to": "ui", "label": "stream answer",
+      "via": [[1110, 560], [250, 560]] },
+    { "id": "f15", "from": "cache", "to": "ui", "label": "cached answer", "kind": "async" }
+  ],
+  "scenarios": [
+    {
+      "id": "simple",
+      "title": "Simple Q&A",
+      "description": "A single-hop factual question, cache cold: guardrails → plan → one vector retrieval → rerank → composed answer with citations.",
+      "steps": [
+        { "title": "User asks", "nodes": ["user", "ui"], "edges": ["f1"],
+          "desc": "The user types <i>“What is our refund policy for annual plans?”</i> — a single-fact question that should live in the knowledge base." },
+        { "title": "Guardrails screen the prompt", "nodes": ["ui", "guard", "orch"], "edges": ["f2", "f3"],
+          "desc": "Guardrails redact PII and screen for prompt injection. Clean prompt goes to the Orchestrator; a blocked one gets a polite refusal right here." },
+        { "title": "Cache lookup — miss", "nodes": ["orch", "cache"], "edges": ["f4"],
+          "desc": "The question is embedded and compared against cached answers. Best similarity: 0.71 — below the 0.92 threshold, so the agent loop runs. (See the <b>Cache hit</b> scenario for the short-circuit.)" },
+        { "title": "Planner picks a strategy", "nodes": ["orch", "planner"], "edges": ["f5"],
+          "desc": "The Planner classifies this as a single-hop lookup: one vector search is enough, no web or SQL needed. State is written to memory." },
+        { "title": "Vector retrieval", "nodes": ["orch", "vector"], "edges": ["f7"],
+          "desc": "The query embedding hits pgvector; top-50 candidate chunks come back. Fast but noisy — bi-encoder similarity is a recall tool, not a precision tool." },
+        { "title": "Rerank for precision", "nodes": ["vector", "rerank"], "edges": ["f10"],
+          "desc": "The cross-encoder reranker scores every candidate against the exact question and keeps the top-5. This is where irrelevant lookalikes get dropped." },
+        { "title": "Answer composed", "nodes": ["rerank", "composer"], "edges": ["f13"],
+          "desc": "The Composer writes the answer <i>only</i> from the top-k evidence, with inline citations. If evidence were insufficient it would say so instead of hallucinating." },
+        { "title": "Streamed to the user", "nodes": ["composer", "ui", "user"], "edges": ["f14"],
+          "desc": "Tokens stream to the Chat UI with clickable citations. Total latency: ~2.5 s. The Q&A pair is written to the semantic cache for next time." }
+      ]
+    },
+    {
+      "id": "multihop",
+      "title": "Multi-hop research",
+      "description": "A complex question that needs decomposition, parallel tool calls across all three sources, a reflection loop, and a cited synthesis.",
+      "steps": [
+        { "title": "Question arrives", "nodes": ["user", "ui", "guard", "orch"], "edges": ["f1", "f2", "f3"],
+          "desc": "<i>“Compare our Q3 churn with the industry average and explain the top driver.”</i> — needs internal numbers (SQL), external benchmarks (web), and policy docs (vector). Guardrails pass it through." },
+        { "title": "Decompose into sub-questions", "nodes": ["orch", "planner"], "edges": ["f5"],
+          "desc": "The Planner breaks the question into three sub-tasks: <code>get Q3 churn from warehouse</code>, <code>find industry benchmark</code>, <code>find churn-driver analysis</code> — and notes they are independent." },
+        { "title": "Parallel tool calls", "nodes": ["orch", "vector", "web", "sql"], "edges": ["f7", "f8", "f9"],
+          "desc": "Independence means parallelism: vector search, web search, and a generated SQL query fire concurrently. Tool latency overlaps instead of stacking." },
+        { "title": "Reflect & second hop", "nodes": ["orch", "planner", "web"], "edges": ["f5", "f8"],
+          "desc": "Reflection: the benchmark report mentions a pricing change the first pass missed. The Planner issues a follow-up web query — the loop repeats until evidence is sufficient (max 3 hops)." },
+        { "title": "Rerank everything", "nodes": ["vector", "web", "sql", "rerank"], "edges": ["f10", "f11", "f12"],
+          "desc": "All candidates from all hops and tools are pooled and reranked together. The top-k now mixes internal numbers, docs, and external sources." },
+        { "title": "Compose with citations", "nodes": ["rerank", "composer"], "edges": ["f13"],
+          "desc": "The Composer synthesizes: churn 4.2 % vs industry 5.1 %, top driver identified, every claim carrying an inline citation to its source." },
+        { "title": "Answer + sources", "nodes": ["composer", "ui"], "edges": ["f14"],
+          "desc": "The UI renders the comparison with a sources panel. The full agent trace (plan, tool calls, reflections) is expandable for debugging." }
+      ]
+    },
+    {
+      "id": "cachehit",
+      "title": "Semantic cache hit",
+      "description": "A paraphrase of a previously answered question short-circuits the entire agent loop — no LLM calls, ~50 ms latency.",
+      "steps": [
+        { "title": "User asks", "nodes": ["user", "ui"], "edges": ["f1"],
+          "desc": "<i>“Can I get my money back on a yearly subscription?”</i> — different words, same meaning as a question answered yesterday." },
+        { "title": "Guardrails pass", "nodes": ["ui", "guard", "orch"], "edges": ["f2", "f3"],
+          "desc": "Screening is cheap and always runs — the cache never bypasses safety." },
+        { "title": "Cache hit: 0.94 similarity", "nodes": ["orch", "cache"], "edges": ["f4"],
+          "desc": "The embedding matches a cached answer at 0.94 — above the 0.92 threshold. No planner call, no retrieval, no rerank, no composer. Cost of this answer: ~$0." },
+        { "title": "Instant answer", "nodes": ["cache", "ui", "user"], "edges": ["f15"],
+          "desc": "The cached answer streams back in ~50 ms with the original citations attached. High-traffic Q&A gets faster and cheaper over time." }
+      ]
+    }
+  ]
+}

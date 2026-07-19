@@ -1,0 +1,1027 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Diagram</title>
+<style>
+:root{
+  --bg:#f5f7fc; --panel:rgba(255,255,255,.9); --line:#dde4f0;
+  --txt:#16203a; --muted:#66769a; --accent:#4f6df5; --onaccent:#ffffff;
+  --card:#ffffff; --wire:#b7c2d9; --halo:#f5f7fc; --grid:#dde4f2;
+  --grpfill:#0f172a06; --grpline:#c4cfe6; --grptext:#8494b8;
+  --desc:#33415c; --codebg:#e9eefa; --labelactive:#16203a;
+  --glow:#d8e2f855; --shadow:#0002; --dimop:.3;
+}
+[data-theme="dark"]{
+  --bg:#0a0f1e; --panel:rgba(15,21,40,.92); --line:#24304f;
+  --txt:#e6ecf8; --muted:#8b98b8; --accent:#7c9cff; --onaccent:#0a0f1e;
+  --card:#131c33; --wire:#3d4c74; --halo:#0a0f1e; --grid:#1b2440;
+  --grpfill:#ffffff05; --grpline:#2c3a5e; --grptext:#7f8db1;
+  --desc:#c4cee6; --codebg:#1a2440; --labelactive:#dbe6ff;
+  --glow:#18224a55; --shadow:#0008; --dimop:.16;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;display:flex;flex-direction:column;height:100vh;overflow:hidden;
+  background:radial-gradient(1100px 700px at 75% -10%,var(--glow),transparent),var(--bg);
+  color:var(--txt);
+  font:14px/1.55 -apple-system,"Segoe UI",Roboto,Inter,Helvetica,Arial,sans-serif;
+}
+/* ---------- header ---------- */
+header{
+  display:flex;align-items:center;gap:14px;padding:9px 16px;flex:0 0 auto;
+  border-bottom:1px solid var(--line);background:var(--panel);z-index:5;
+}
+.brand{font-weight:700;font-size:15px;white-space:nowrap;line-height:1.25}
+.brand small{display:block;font-weight:400;color:var(--muted);font-size:11px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tab{
+  border:1px solid var(--line);background:transparent;color:var(--muted);
+  padding:5px 12px;border-radius:999px;cursor:pointer;font-size:12.5px;transition:.15s;
+}
+.tab:hover{color:var(--txt);border-color:var(--accent)}
+.tab.on{background:var(--accent);border-color:var(--accent);color:var(--onaccent);font-weight:600}
+/* ---------- stage ---------- */
+main{flex:1;min-height:0;position:relative;display:flex}
+#stage{flex:1;min-width:0;position:relative}
+svg#cv{width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+svg#cv.dragging{cursor:grabbing}
+/* ---------- nodes ---------- */
+.node{cursor:pointer;transition:opacity .25s}
+.node .card{fill:var(--card);stroke:var(--c);stroke-opacity:.45;stroke-width:1.4;transition:.2s}
+.node .badge{fill:var(--c);fill-opacity:.15}
+.node .icon{stroke:var(--c);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.node text{pointer-events:none;font-family:inherit}
+.node .t{fill:var(--txt);font-size:13px;font-weight:600}
+.node .s{fill:var(--muted);font-size:10.5px}
+.node:hover .card{stroke-opacity:.75}
+.node.active .card{stroke-opacity:1;stroke-width:2;filter:drop-shadow(0 0 10px var(--c))}
+.node.dim{opacity:var(--dimop)}
+/* ---------- edges ---------- */
+.edge path.wire{fill:none;stroke:var(--wire);stroke-width:1.6;transition:.2s}
+.edge.async path.wire{stroke-dasharray:4 5}
+.elabel{fill:var(--muted);font-size:11px;paint-order:stroke;stroke:var(--halo);stroke-width:4px;pointer-events:none;transition:opacity .25s}
+.elabel.dim{opacity:var(--dimop)}
+.elabel.active{fill:var(--labelactive);font-weight:600}
+.edge.active path.wire{stroke:var(--ec,var(--accent));stroke-width:2.6;stroke-dasharray:8 7;animation:march .7s linear infinite}
+.edge.dim{opacity:var(--dimop)}
+.edge{transition:opacity .25s}
+@keyframes march{to{stroke-dashoffset:-15}}
+.pulse{opacity:.95}
+/* ---------- groups ---------- */
+.grp rect{fill:var(--grpfill);stroke:var(--grpline);stroke-dasharray:4 6;rx:18;transition:opacity .25s}
+.grp text{fill:var(--grptext);font-size:11px;letter-spacing:.12em;text-transform:uppercase;font-family:inherit}
+.grp.dim{opacity:var(--dimop)}
+/* ---------- side panel ---------- */
+aside{
+  width:350px;flex:0 0 auto;border-left:1px solid var(--line);background:var(--panel);
+  padding:18px 20px;overflow-y:auto;transition:margin .25s;
+}
+aside.closed{margin-right:-351px}
+.eyebrow{color:var(--accent);font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+.stepno{color:var(--muted);font-size:12px;margin-top:6px}
+aside h2{margin:6px 0 8px;font-size:19px;line-height:1.3}
+.desc{color:var(--desc);font-size:13.5px}
+.desc code{background:var(--codebg);padding:1px 5px;border-radius:5px;font-size:12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:11.5px;color:var(--muted)}
+.hint{margin-top:16px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:12px}
+.back{display:inline-block;margin-top:14px;color:var(--accent);cursor:pointer;font-size:12.5px}
+.back:hover{text-decoration:underline}
+/* ---------- footer controls ---------- */
+footer{
+  display:flex;align-items:center;gap:12px;padding:8px 14px;flex:0 0 auto;
+  border-top:1px solid var(--line);background:var(--panel);z-index:5;
+}
+.grp{display:flex;gap:6px;align-items:center}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;width:34px;height:30px;
+  border:1px solid var(--line);background:transparent;color:var(--txt);border-radius:8px;
+  cursor:pointer;transition:.15s;font-size:14px;
+}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn svg{width:15px;height:15px;fill:currentColor;stroke:none}
+.btn.stroke svg{fill:none;stroke:currentColor;stroke-width:1.8}
+#dots{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.dot{width:10px;height:10px;border-radius:50%;border:1px solid var(--muted);background:transparent;cursor:pointer;padding:0;transition:.15s}
+.dot:hover{border-color:var(--accent)}
+.dot.on{background:var(--accent);border-color:var(--accent);transform:scale(1.25)}
+#ctr{color:var(--muted);font-size:12px;min-width:64px;text-align:center}
+.spacer{flex:1}
+.kbdhint{color:var(--muted);font-size:11px;white-space:nowrap}
+@media(max-width:900px){
+  aside{position:absolute;right:0;top:0;bottom:0;width:min(340px,88vw);box-shadow:-12px 0 32px var(--shadow)}
+  .kbdhint{display:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span id="brandTitle">Diagram</span><small id="brandSub"></small></div>
+  <nav class="tabs" id="tabs"></nav>
+</header>
+<main>
+  <div id="stage">
+    <svg id="cv" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+          <circle cx="1" cy="1" r="1" style="fill:var(--grid)"/>
+        </pattern>
+        <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse">
+          <path d="M0 0L10 5L0 10z" style="fill:var(--wire)"/>
+        </marker>
+        <marker id="arrowA" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse">
+          <path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/>
+        </marker>
+      </defs>
+      <rect id="bg" x="-3000" y="-3000" width="9000" height="9000" fill="url(#grid)"/>
+      <g id="layerGroups"></g>
+      <g id="layerEdges"></g>
+      <g id="layerPulses"></g>
+      <g id="layerNodes"></g>
+      <g id="layerLabels"></g>
+    </svg>
+  </div>
+  <aside id="panel"><div id="panelBody"></div></aside>
+</main>
+<footer>
+  <div class="grp">
+    <button class="btn" id="bPrev" title="Previous step (←)"><svg viewBox="0 0 24 24"><path d="M6 5h2.2v14H6zM20 5v14L9.5 12z"/></svg></button>
+    <button class="btn" id="bPlay" title="Play / pause (space)"><svg viewBox="0 0 24 24" id="icoPlay"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+    <button class="btn" id="bStop" title="Stop / overview (0)"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg></button>
+    <button class="btn" id="bNext" title="Next step (→)"><svg viewBox="0 0 24 24"><path d="M15.8 5H18v14h-2.2zM4 5v14l10.5-7z"/></svg></button>
+  </div>
+  <div id="dots"></div>
+  <span id="ctr">overview</span>
+  <div class="spacer"></div>
+  <span class="kbdhint">← → steps · space play · 0 overview · drag pan · scroll zoom</span>
+  <div class="grp">
+    <button class="btn" id="bZout" title="Zoom out">−</button>
+    <button class="btn" id="bZin" title="Zoom in">+</button>
+    <button class="btn stroke" id="bFit" title="Fit to screen"><svg viewBox="0 0 24 24"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></svg></button>
+    <button class="btn" id="bPanel" title="Toggle details panel">☰</button>
+  </div>
+</footer>
+
+<script id="diagram-spec" type="application/json">
+{
+ "meta": {
+  "title": "Agentic RAG Assistant",
+  "subtitle": "planner · tools · reranker",
+  "description": "An agentic retrieval-augmented assistant: a guardrailed entry, an orchestrator agent with a planner LLM, parallel tools (vector store, web search, SQL), a reranker, and an answer composer. Three scenarios: simple Q&A, multi-hop research, and a semantic cache hit."
+ },
+ "config": {
+  "stepDuration": 3000
+ },
+ "groups": [
+  {
+   "id": "runtime",
+   "label": "agent runtime",
+   "x": 440,
+   "y": 90,
+   "w": 440,
+   "h": 480
+  }
+ ],
+ "nodes": [
+  {
+   "id": "user",
+   "label": "User",
+   "sub": "asks in natural language",
+   "kind": "user",
+   "x": 30,
+   "y": 180,
+   "desc": "The person asking questions — from simple lookups to multi-part research questions."
+  },
+  {
+   "id": "ui",
+   "label": "Chat UI",
+   "sub": "streaming",
+   "kind": "browser",
+   "x": 30,
+   "y": 360,
+   "desc": "Web chat client. Renders token-streamed answers with citations and follow-up suggestions."
+  },
+  {
+   "id": "guard",
+   "label": "Guardrails",
+   "sub": "PII + policy",
+   "kind": "auth",
+   "x": 250,
+   "y": 270,
+   "desc": "Input/output filters: PII redaction, prompt-injection screening, topic policy. Blocks or sanitizes before the agent ever sees the prompt."
+  },
+  {
+   "id": "orch",
+   "label": "Orchestrator",
+   "sub": "agent loop",
+   "kind": "agent",
+   "x": 470,
+   "y": 270,
+   "desc": "The agent runtime (LangGraph-style state machine). Decides when to plan, which tools to call, when to reflect, and when to answer."
+  },
+  {
+   "id": "cache",
+   "label": "Semantic Cache",
+   "sub": "answer reuse",
+   "kind": "cache",
+   "x": 470,
+   "y": 470,
+   "desc": "Embedding-based cache of previous answers. A similarity score above threshold (~0.92) short-circuits the whole agent loop."
+  },
+  {
+   "id": "planner",
+   "label": "Planner",
+   "sub": "GPT-4o",
+   "kind": "llm",
+   "x": 690,
+   "y": 120,
+   "desc": "Decomposes the question into sub-tasks, picks tools, and reflects on whether retrieved evidence is sufficient or another hop is needed."
+  },
+  {
+   "id": "memory",
+   "label": "Memory Store",
+   "sub": "state + history",
+   "kind": "db",
+   "x": 690,
+   "y": 420,
+   "desc": "Conversation state and long-term memory: past turns, user preferences, intermediate agent notes."
+  },
+  {
+   "id": "vector",
+   "label": "Vector Store",
+   "sub": "pgvector",
+   "kind": "db",
+   "x": 890,
+   "y": 40,
+   "desc": "Embeddings index over the knowledge base. Returns top-N candidate chunks for semantic similarity."
+  },
+  {
+   "id": "web",
+   "label": "Web Search",
+   "sub": "fresh info",
+   "kind": "search",
+   "x": 890,
+   "y": 220,
+   "desc": "External search tool for anything not in the knowledge base or newer than the last index build."
+  },
+  {
+   "id": "sql",
+   "label": "SQL DB",
+   "sub": "analytics",
+   "kind": "db",
+   "x": 890,
+   "y": 400,
+   "desc": "Structured data source. The agent generates SQL from the question when numbers or records are needed."
+  },
+  {
+   "id": "rerank",
+   "label": "Reranker",
+   "sub": "cross-encoder",
+   "kind": "llm",
+   "x": 1110,
+   "y": 150,
+   "desc": "Re-scores all retrieved candidates against the question with a cross-encoder — much more precise than bi-encoder similarity, too slow for first-stage retrieval."
+  },
+  {
+   "id": "composer",
+   "label": "Composer",
+   "sub": "answer + citations",
+   "kind": "llm",
+   "x": 1110,
+   "y": 330,
+   "desc": "Writes the final answer from the top-k evidence only, with inline citations. Refuses when evidence is insufficient."
+  }
+ ],
+ "edges": [
+  {
+   "id": "f1",
+   "from": "user",
+   "to": "ui",
+   "label": "asks"
+  },
+  {
+   "id": "f2",
+   "from": "ui",
+   "to": "guard",
+   "label": "prompt"
+  },
+  {
+   "id": "f3",
+   "from": "guard",
+   "to": "orch",
+   "label": "sanitized"
+  },
+  {
+   "id": "f4",
+   "from": "orch",
+   "to": "cache",
+   "label": "semantic lookup"
+  },
+  {
+   "id": "f5",
+   "from": "orch",
+   "to": "planner",
+   "label": "plan / replan"
+  },
+  {
+   "id": "f6",
+   "from": "orch",
+   "to": "memory",
+   "label": "state"
+  },
+  {
+   "id": "f7",
+   "from": "orch",
+   "to": "vector",
+   "label": "embed query"
+  },
+  {
+   "id": "f8",
+   "from": "orch",
+   "to": "web",
+   "label": "web query"
+  },
+  {
+   "id": "f9",
+   "from": "orch",
+   "to": "sql",
+   "label": "generated SQL"
+  },
+  {
+   "id": "f10",
+   "from": "vector",
+   "to": "rerank",
+   "label": "candidates"
+  },
+  {
+   "id": "f11",
+   "from": "web",
+   "to": "rerank",
+   "label": "results"
+  },
+  {
+   "id": "f12",
+   "from": "sql",
+   "to": "rerank",
+   "label": "rows"
+  },
+  {
+   "id": "f13",
+   "from": "rerank",
+   "to": "composer",
+   "label": "top-k"
+  },
+  {
+   "id": "f14",
+   "from": "composer",
+   "to": "ui",
+   "label": "stream answer",
+   "via": [
+    [
+     1110,
+     560
+    ],
+    [
+     250,
+     560
+    ]
+   ]
+  },
+  {
+   "id": "f15",
+   "from": "cache",
+   "to": "ui",
+   "label": "cached answer",
+   "kind": "async"
+  }
+ ],
+ "scenarios": [
+  {
+   "id": "simple",
+   "title": "Simple Q&A",
+   "description": "A single-hop factual question, cache cold: guardrails → plan → one vector retrieval → rerank → composed answer with citations.",
+   "steps": [
+    {
+     "title": "User asks",
+     "nodes": [
+      "user",
+      "ui"
+     ],
+     "edges": [
+      "f1"
+     ],
+     "desc": "The user types <i>“What is our refund policy for annual plans?”<\/i> — a single-fact question that should live in the knowledge base."
+    },
+    {
+     "title": "Guardrails screen the prompt",
+     "nodes": [
+      "ui",
+      "guard",
+      "orch"
+     ],
+     "edges": [
+      "f2",
+      "f3"
+     ],
+     "desc": "Guardrails redact PII and screen for prompt injection. Clean prompt goes to the Orchestrator; a blocked one gets a polite refusal right here."
+    },
+    {
+     "title": "Cache lookup — miss",
+     "nodes": [
+      "orch",
+      "cache"
+     ],
+     "edges": [
+      "f4"
+     ],
+     "desc": "The question is embedded and compared against cached answers. Best similarity: 0.71 — below the 0.92 threshold, so the agent loop runs. (See the <b>Cache hit<\/b> scenario for the short-circuit.)"
+    },
+    {
+     "title": "Planner picks a strategy",
+     "nodes": [
+      "orch",
+      "planner"
+     ],
+     "edges": [
+      "f5"
+     ],
+     "desc": "The Planner classifies this as a single-hop lookup: one vector search is enough, no web or SQL needed. State is written to memory."
+    },
+    {
+     "title": "Vector retrieval",
+     "nodes": [
+      "orch",
+      "vector"
+     ],
+     "edges": [
+      "f7"
+     ],
+     "desc": "The query embedding hits pgvector; top-50 candidate chunks come back. Fast but noisy — bi-encoder similarity is a recall tool, not a precision tool."
+    },
+    {
+     "title": "Rerank for precision",
+     "nodes": [
+      "vector",
+      "rerank"
+     ],
+     "edges": [
+      "f10"
+     ],
+     "desc": "The cross-encoder reranker scores every candidate against the exact question and keeps the top-5. This is where irrelevant lookalikes get dropped."
+    },
+    {
+     "title": "Answer composed",
+     "nodes": [
+      "rerank",
+      "composer"
+     ],
+     "edges": [
+      "f13"
+     ],
+     "desc": "The Composer writes the answer <i>only<\/i> from the top-k evidence, with inline citations. If evidence were insufficient it would say so instead of hallucinating."
+    },
+    {
+     "title": "Streamed to the user",
+     "nodes": [
+      "composer",
+      "ui",
+      "user"
+     ],
+     "edges": [
+      "f14"
+     ],
+     "desc": "Tokens stream to the Chat UI with clickable citations. Total latency: ~2.5 s. The Q&A pair is written to the semantic cache for next time."
+    }
+   ]
+  },
+  {
+   "id": "multihop",
+   "title": "Multi-hop research",
+   "description": "A complex question that needs decomposition, parallel tool calls across all three sources, a reflection loop, and a cited synthesis.",
+   "steps": [
+    {
+     "title": "Question arrives",
+     "nodes": [
+      "user",
+      "ui",
+      "guard",
+      "orch"
+     ],
+     "edges": [
+      "f1",
+      "f2",
+      "f3"
+     ],
+     "desc": "<i>“Compare our Q3 churn with the industry average and explain the top driver.”<\/i> — needs internal numbers (SQL), external benchmarks (web), and policy docs (vector). Guardrails pass it through."
+    },
+    {
+     "title": "Decompose into sub-questions",
+     "nodes": [
+      "orch",
+      "planner"
+     ],
+     "edges": [
+      "f5"
+     ],
+     "desc": "The Planner breaks the question into three sub-tasks: <code>get Q3 churn from warehouse<\/code>, <code>find industry benchmark<\/code>, <code>find churn-driver analysis<\/code> — and notes they are independent."
+    },
+    {
+     "title": "Parallel tool calls",
+     "nodes": [
+      "orch",
+      "vector",
+      "web",
+      "sql"
+     ],
+     "edges": [
+      "f7",
+      "f8",
+      "f9"
+     ],
+     "desc": "Independence means parallelism: vector search, web search, and a generated SQL query fire concurrently. Tool latency overlaps instead of stacking."
+    },
+    {
+     "title": "Reflect & second hop",
+     "nodes": [
+      "orch",
+      "planner",
+      "web"
+     ],
+     "edges": [
+      "f5",
+      "f8"
+     ],
+     "desc": "Reflection: the benchmark report mentions a pricing change the first pass missed. The Planner issues a follow-up web query — the loop repeats until evidence is sufficient (max 3 hops)."
+    },
+    {
+     "title": "Rerank everything",
+     "nodes": [
+      "vector",
+      "web",
+      "sql",
+      "rerank"
+     ],
+     "edges": [
+      "f10",
+      "f11",
+      "f12"
+     ],
+     "desc": "All candidates from all hops and tools are pooled and reranked together. The top-k now mixes internal numbers, docs, and external sources."
+    },
+    {
+     "title": "Compose with citations",
+     "nodes": [
+      "rerank",
+      "composer"
+     ],
+     "edges": [
+      "f13"
+     ],
+     "desc": "The Composer synthesizes: churn 4.2 % vs industry 5.1 %, top driver identified, every claim carrying an inline citation to its source."
+    },
+    {
+     "title": "Answer + sources",
+     "nodes": [
+      "composer",
+      "ui"
+     ],
+     "edges": [
+      "f14"
+     ],
+     "desc": "The UI renders the comparison with a sources panel. The full agent trace (plan, tool calls, reflections) is expandable for debugging."
+    }
+   ]
+  },
+  {
+   "id": "cachehit",
+   "title": "Semantic cache hit",
+   "description": "A paraphrase of a previously answered question short-circuits the entire agent loop — no LLM calls, ~50 ms latency.",
+   "steps": [
+    {
+     "title": "User asks",
+     "nodes": [
+      "user",
+      "ui"
+     ],
+     "edges": [
+      "f1"
+     ],
+     "desc": "<i>“Can I get my money back on a yearly subscription?”<\/i> — different words, same meaning as a question answered yesterday."
+    },
+    {
+     "title": "Guardrails pass",
+     "nodes": [
+      "ui",
+      "guard",
+      "orch"
+     ],
+     "edges": [
+      "f2",
+      "f3"
+     ],
+     "desc": "Screening is cheap and always runs — the cache never bypasses safety."
+    },
+    {
+     "title": "Cache hit: 0.94 similarity",
+     "nodes": [
+      "orch",
+      "cache"
+     ],
+     "edges": [
+      "f4"
+     ],
+     "desc": "The embedding matches a cached answer at 0.94 — above the 0.92 threshold. No planner call, no retrieval, no rerank, no composer. Cost of this answer: ~$0."
+    },
+    {
+     "title": "Instant answer",
+     "nodes": [
+      "cache",
+      "ui",
+      "user"
+     ],
+     "edges": [
+      "f15"
+     ],
+     "desc": "The cached answer streams back in ~50 ms with the original citations attached. High-traffic Q&A gets faster and cheaper over time."
+    }
+   ]
+  }
+ ]
+}
+</script>
+
+<script>
+(function(){
+"use strict";
+/* ================= spec & state ================= */
+var spec=JSON.parse(document.getElementById('diagram-spec').textContent);
+var meta=spec.meta||{};
+document.title=meta.title||'Diagram';
+document.getElementById('brandTitle').textContent=meta.title||'Diagram';
+document.getElementById('brandSub').textContent=meta.subtitle||'';
+
+var NW=172,NH=64;
+var nodes={},nodeArr=[];
+(spec.nodes||[]).forEach(function(n){n.w=n.w||NW;n.h=n.h||NH;nodes[n.id]=n;nodeArr.push(n);});
+var edges=[],edgeById={};
+(spec.edges||[]).forEach(function(e,i){e.id=e.id||('e'+i);edges.push(e);edgeById[e.id]=e;});
+var groups=spec.groups||[];
+var scenarios=spec.scenarios||[];
+var DUR=(spec.config&&spec.config.stepDuration)||2800;
+var THEME=(spec.config&&spec.config.theme)||'light';
+if(THEME!=='dark')THEME='light';
+document.documentElement.dataset.theme=THEME;
+
+var scIdx=0,stepIdx=-1,playing=false,timer=null,viewDirty=false;
+
+/* ================= icon & kind registry ================= */
+var ICONS={
+user:'<circle cx="12" cy="8" r="3.4"/><path d="M5.5 19c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"/>',
+browser:'<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9h17"/><circle cx="6.3" cy="7" r=".7" fill="currentColor" stroke="none"/><circle cx="8.8" cy="7" r=".7" fill="currentColor" stroke="none"/>',
+mobile:'<rect x="7.5" y="3.5" width="9" height="17" rx="2"/><path d="M10.8 17.6h2.4"/>',
+api:'<path d="M8.5 7 4 12l4.5 5"/><path d="M15.5 7 20 12l-4.5 5"/>',
+gateway:'<path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/><path d="M8.8 12h6.4M12 8.8v6.4"/>',
+service:'<rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/><circle cx="12" cy="12" r="3.1"/>',
+'function':'<path d="M13 3 5.5 13.5H11L10 21l7.5-10.5H12.5L13 3Z"/>',
+cache:'<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 5V3M15 5V3M9 21v-2M15 21v-2M5 9H3M5 15H3M21 9h-2M21 15h-2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/>',
+db:'<ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v12c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8V6"/><path d="M5 12c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8"/>',
+queue:'<rect x="4" y="5" width="16" height="4" rx="1.2"/><rect x="4" y="10" width="16" height="4" rx="1.2"/><rect x="4" y="15" width="16" height="4" rx="1.2"/>',
+stream:'<path d="M3 9c3-3 6-3 9 0s6 3 9 0"/><path d="M3 15c3-3 6-3 9 0s6 3 9 0"/>',
+cloud:'<path d="M7.5 18a4 4 0 0 1-.4-7.98A5.2 5.2 0 0 1 17.3 11a3.6 3.6 0 0 1 .2 7Z"/>',
+llm:'<path d="M12 4l1.7 4.6L18.5 10l-4.8 1.4L12 16l-1.7-4.6L5.5 10l4.8-1.4Z"/><path d="M18.6 15.6l.75 2.05 2.05.75-2.05.75-.75 2.05-.75-2.05-2.05-.75 2.05-.75Z"/>',
+agent:'<rect x="5" y="8.5" width="14" height="10" rx="2.5"/><path d="M12 8.5V5.6"/><circle cx="12" cy="4.3" r="1.1"/><circle cx="9.3" cy="12.7" r="1.05" fill="currentColor" stroke="none"/><circle cx="14.7" cy="12.7" r="1.05" fill="currentColor" stroke="none"/><path d="M9.9 15.9h4.2"/><path d="M2.9 11.8v3.4M21.1 11.8v3.4"/>',
+auth:'<rect x="5.5" y="10.5" width="13" height="9" rx="2"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/><circle cx="12" cy="15" r="1.25"/>',
+search:'<circle cx="10.5" cy="10.5" r="6"/><path d="m15.2 15.2 5 5"/>',
+doc:'<path d="M7 3.5h7L18.5 8v12.5h-11.5Z"/><path d="M13.5 3.5V8h4.5"/><path d="M9.5 12h5M9.5 15h5"/>',
+email:'<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4.6 7.6 7.4 5.9 7.4-5.9"/>',
+storage:'<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5Z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/>',
+monitor:'<rect x="3.5" y="4.5" width="17" height="12" rx="2"/><path d="M7 12.3l2.4-2.8 2.5 2 3.6-4.3"/><path d="M9.5 19.8h5M12 16.5v3.3"/>',
+external:'<circle cx="12" cy="12" r="8.2"/><path d="M3.8 12h16.4"/><path d="M12 3.8c-4.6 4.8-4.6 11.6 0 16.4M12 3.8c4.6 4.8 4.6 11.6 0 16.4"/>',
+k8s:'<path d="M12 3.2 19.8 7.7v8.6L12 20.8l-7.8-4.5V7.7Z"/><circle cx="12" cy="12" r="2.6"/>'
+};
+var KIND_ICON={
+user:'user',browser:'browser',mobile:'mobile',api:'api',gateway:'gateway',
+service:'service','function':'function',cache:'cache',db:'db',queue:'queue',
+stream:'stream',cloud:'cloud',llm:'llm',agent:'agent',auth:'auth',
+search:'search',doc:'doc',email:'email',storage:'storage',monitor:'monitor',
+external:'external',k8s:'k8s'
+};
+var KIND_COLOR={
+light:{
+user:'#7c3aed',browser:'#0284c7',mobile:'#0284c7',api:'#d97706',gateway:'#d97706',
+service:'#059669','function':'#65a30d',cache:'#ea580c',db:'#2563eb',queue:'#ca8a04',
+stream:'#ca8a04',cloud:'#0369a1',llm:'#c026d3',agent:'#0d9488',auth:'#dc2626',
+search:'#0891b2',doc:'#64748b',email:'#db2777',storage:'#64748b',monitor:'#65a30d',
+external:'#64748b',k8s:'#2563eb'
+},
+dark:{
+user:'#a78bfa',browser:'#38bdf8',mobile:'#38bdf8',api:'#fbbf24',gateway:'#fbbf24',
+service:'#34d399','function':'#a3e635',cache:'#fb923c',db:'#60a5fa',queue:'#facc15',
+stream:'#facc15',cloud:'#7dd3fc',llm:'#e879f9',agent:'#2dd4bf',auth:'#f87171',
+search:'#22d3ee',doc:'#94a3b8',email:'#f472b6',storage:'#94a3b8',monitor:'#84cc16',
+external:'#94a3b8',k8s:'#60a5fa'
+}
+}[THEME];
+function kindOf(n){return KIND_ICON[n.kind]?n.kind:'service';}
+function iconOf(n){return ICONS[n.icon]||ICONS[KIND_ICON[kindOf(n)]];}
+function colorOf(n){return n.color||KIND_COLOR[kindOf(n)];}
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+
+/* ================= geometry ================= */
+function anchorPt(n,tx,ty){
+  var cx=n.x+n.w/2,cy=n.y+n.h/2,dx=tx-cx,dy=ty-cy;
+  if(!dx&&!dy)dx=1;
+  var s=Math.min((n.w/2+4)/Math.abs(dx||1e-6),(n.h/2+4)/Math.abs(dy||1e-6));
+  return [cx+dx*s,cy+dy*s];
+}
+function cubicAt(p0,c1,c2,p1,t){
+  var u=1-t;
+  return [u*u*u*p0[0]+3*u*u*t*c1[0]+3*u*t*t*c1[0]*0+3*u*t*t*c2[0]+t*t*t*p1[0],
+          u*u*u*p0[1]+3*u*u*t*c1[1]+3*u*t*t*c2[1]+t*t*t*p1[1]];
+}
+function edgeGeom(e){
+  var a=nodes[e.from],b=nodes[e.to];
+  var ac=[a.x+a.w/2,a.y+a.h/2],bc=[b.x+b.w/2,b.y+b.h/2];
+  var via=e.via||[];
+  var chain,viaPts=via.slice();
+  var target2=viaPts.length?viaPts[0]:bc;
+  var targetN=viaPts.length?viaPts[viaPts.length-1]:ac;
+  chain=[anchorPt(a,target2[0],target2[1])].concat(viaPts).concat([anchorPt(b,targetN[0],targetN[1])]);
+  var segs=[],d='',i;
+  if(chain.length===2){
+    var p0=chain[0],p1=chain[1];
+    var mx=(p0[0]+p1[0])/2,my=(p0[1]+p1[1])/2;
+    var dx=p1[0]-p0[0],dy=p1[1]-p0[1],len=Math.hypot(dx,dy)||1;
+    var nx=-dy/len,ny=dx/len,bow=Math.min(len*0.09,26);
+    var c=[mx+nx*bow,my+ny*bow];
+    d='M'+p0+'Q'+c+' '+p1;
+    segs=[[p0,[p0[0]+2/3*(c[0]-p0[0]),p0[1]+2/3*(c[1]-p0[1])],[p1[0]+2/3*(c[0]-p1[0]),p1[1]+2/3*(c[1]-p1[1])],p1]];
+  }else{
+    d='M'+chain[0];
+    for(i=0;i<chain.length-1;i++){
+      var q0=chain[Math.max(0,i-1)],q1=chain[i],q2=chain[i+1],q3=chain[Math.min(chain.length-1,i+2)];
+      var c1=[q1[0]+(q2[0]-q0[0])/6,q1[1]+(q2[1]-q0[1])/6];
+      var c2=[q2[0]-(q3[0]-q1[0])/6,q2[1]-(q3[1]-q1[1])/6];
+      d+='C'+c1+' '+c2+' '+q2;
+      segs.push([q1,c1,c2,q2]);
+    }
+  }
+  var mid=segs[Math.floor((segs.length-1)/2)];
+  return {d:d,mid:cubicAt(mid[0],mid[1],mid[2],mid[3],0.5)};
+}
+
+/* ================= render ================= */
+var svg=document.getElementById('cv');
+var lG=document.getElementById('layerGroups'),lE=document.getElementById('layerEdges'),
+    lP=document.getElementById('layerPulses'),lN=document.getElementById('layerNodes');
+
+groups.forEach(function(g){
+  var el=document.createElementNS('http://www.w3.org/2000/svg','g');
+  el.setAttribute('class','grp');el.dataset.id=g.id;
+  el.innerHTML='<rect x="'+g.x+'" y="'+g.y+'" width="'+g.w+'" height="'+g.h+'" rx="18"/>'+
+    '<text x="'+(g.x+16)+'" y="'+(g.y+24)+'">'+esc(g.label||'')+'</text>';
+  lG.appendChild(el);g._el=el;
+});
+
+var lL=document.getElementById('layerLabels');
+edges.forEach(function(e){
+  var gm=edgeGeom(e);
+  var el=document.createElementNS('http://www.w3.org/2000/svg','g');
+  el.setAttribute('class','edge'+(e.kind==='async'?' async':''));el.dataset.id=e.id;
+  el.innerHTML='<path class="wire" id="p-'+e.id+'" d="'+gm.d+'" marker-end="url(#arrow)"/>';
+  lE.appendChild(el);e._el=el;e._path=el.querySelector('path');
+  if(e.label){
+    var lt=document.createElementNS('http://www.w3.org/2000/svg','text');
+    lt.setAttribute('class','elabel');lt.setAttribute('text-anchor','middle');
+    lt.setAttribute('x',gm.mid[0]);lt.setAttribute('y',gm.mid[1]-8);
+    lt.textContent=e.label;
+    lL.appendChild(lt);e._label=lt;
+  }
+});
+
+nodeArr.forEach(function(n){
+  var c=colorOf(n);
+  var el=document.createElementNS('http://www.w3.org/2000/svg','g');
+  el.setAttribute('class','node');el.dataset.id=n.id;el.style.setProperty('--c',c);
+  el.setAttribute('transform','translate('+n.x+','+n.y+')');
+  var ty=n.sub?(n.h/2-6):(n.h/2+4.5);
+  var h='<rect class="card" width="'+n.w+'" height="'+n.h+'" rx="14"/>'+
+    '<circle class="badge" cx="30" cy="'+(n.h/2)+'" r="17"/>'+
+    '<svg class="icon" x="19" y="'+(n.h/2-11)+'" width="22" height="22" viewBox="0 0 24 24">'+iconOf(n)+'</svg>'+
+    '<text class="t" x="56" y="'+ty+'">'+esc(n.label)+'</text>';
+  if(n.sub)h+='<text class="s" x="56" y="'+(n.h/2+12)+'">'+esc(n.sub)+'</text>';
+  el.innerHTML=h;
+  el.addEventListener('click',function(ev){if(suppressClick)return;ev.stopPropagation();showNode(n);});
+  lN.appendChild(el);n._el=el;
+});
+
+/* ================= pan & zoom ================= */
+var vb={x:0,y:0,w:1200,h:800};
+function applyView(){svg.setAttribute('viewBox',vb.x+' '+vb.y+' '+vb.w+' '+vb.h);}
+function fit(){
+  var pad=70,x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  function eat(x,y,w,h){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x+w);y1=Math.max(y1,y+h);}
+  nodeArr.forEach(function(n){eat(n.x,n.y,n.w,n.h);});
+  groups.forEach(function(g){eat(g.x,g.y,g.w,g.h);});
+  if(x0>x1){x0=0;y0=0;x1=1200;y1=800;}
+  var r=svg.getBoundingClientRect();
+  var w=x1-x0+pad*2,h=y1-y0+pad*2,ar=r.width/r.height;
+  if(w/h<ar)w=h*ar;else h=w/ar;
+  vb={x:x0-pad-(w-(x1-x0+pad*2))/2,y:y0-pad-(h-(y1-y0+pad*2))/2,w:w,h:h};
+  applyView();
+}
+svg.addEventListener('wheel',function(e){
+  e.preventDefault();
+  var r=svg.getBoundingClientRect();
+  var mx=vb.x+(e.clientX-r.left)/r.width*vb.w,my=vb.y+(e.clientY-r.top)/r.height*vb.h;
+  var f=e.deltaY<0?0.88:1.14;
+  var nw=Math.min(Math.max(vb.w*f,240),5000),nh=nw*vb.h/vb.w;
+  vb.x=mx-(mx-vb.x)*(nw/vb.w);vb.y=my-(my-vb.y)*(nh/vb.h);vb.w=nw;vb.h=nh;
+  viewDirty=true;applyView();
+},{passive:false});
+var drag=null,suppressClick=false;
+svg.addEventListener('pointerdown',function(e){drag={x:e.clientX,y:e.clientY,moved:false};});
+svg.addEventListener('pointermove',function(e){
+  if(!drag)return;
+  var dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(!drag.moved&&Math.hypot(dx,dy)<4)return;
+  drag.moved=true;svg.classList.add('dragging');
+  var r=svg.getBoundingClientRect();
+  vb.x-=dx*vb.w/r.width;vb.y-=dy*vb.h/r.height;
+  drag.x=e.clientX;drag.y=e.clientY;viewDirty=true;applyView();
+});
+window.addEventListener('pointerup',function(){
+  if(drag&&drag.moved){suppressClick=true;setTimeout(function(){suppressClick=false;},0);}
+  drag=null;svg.classList.remove('dragging');
+});
+window.addEventListener('resize',function(){if(!viewDirty)fit();});
+document.getElementById('bZin').onclick=function(){zoomC(0.8);};
+document.getElementById('bZout').onclick=function(){zoomC(1.25);};
+document.getElementById('bFit').onclick=function(){viewDirty=false;fit();};
+function zoomC(f){
+  var nw=Math.min(Math.max(vb.w*f,240),5000),nh=nw*vb.h/vb.w;
+  vb.x+=(vb.w-nw)/2;vb.y+=(vb.h-nh)/2;vb.w=nw;vb.h=nh;viewDirty=true;applyView();
+}
+
+/* ================= panel ================= */
+var panelBody=document.getElementById('panelBody');
+function chips(ids){
+  if(!ids||!ids.length)return'';
+  return '<div class="chips">'+ids.map(function(id){
+    var n=nodes[id];return n?'<span class="chip">'+esc(n.label)+'</span>':'';
+  }).join('')+'</div>';
+}
+function showOverview(){
+  var sc=scenarios[scIdx];
+  var d=(sc&&sc.description)||meta.description||'';
+  panelBody.innerHTML='<div class="eyebrow">Overview</div><h2>'+esc((sc&&sc.title)||meta.title||'Diagram')+'</h2>'+
+    (d?'<div class="desc">'+d+'</div>':'')+
+    '<div class="hint">Press <b>▶ Play</b> or <b>→ Next</b> to walk through the flow step by step. Click any component for details.</div>';
+}
+function showStep(){
+  var st=scenarios[scIdx].steps[stepIdx];
+  panelBody.innerHTML='<div class="eyebrow">'+esc(scenarios[scIdx].title)+'</div>'+
+    '<div class="stepno">Step '+(stepIdx+1)+' of '+scenarios[scIdx].steps.length+'</div>'+
+    '<h2>'+esc(st.title)+'</h2>'+
+    (st.desc?'<div class="desc">'+st.desc+'</div>':'')+
+    chips(st.nodes);
+}
+function showNode(n){
+  panelBody.innerHTML='<div class="eyebrow">Component · '+esc(n.kind||'service')+'</div>'+
+    '<h2>'+esc(n.label)+'</h2>'+
+    (n.sub?'<div class="chips"><span class="chip">'+esc(n.sub)+'</span></div>':'')+
+    (n.desc?'<div class="desc" style="margin-top:12px">'+n.desc+'</div>':'<div class="desc" style="margin-top:12px;color:var(--muted)">No description.</div>')+
+    '<span class="back" id="backToStep">← back to walkthrough</span>';
+  document.getElementById('backToStep').onclick=function(){refreshPanel();};
+}
+function refreshPanel(){if(stepIdx<0)showOverview();else showStep();}
+document.getElementById('bPanel').onclick=function(){document.getElementById('panel').classList.toggle('closed');};
+
+/* ================= playback ================= */
+function steps(){return scenarios[scIdx]?scenarios[scIdx].steps||[]:[];}
+function setHash(){
+  var h='#/'+scIdx+'/'+stepIdx;
+  if(history.replaceState)history.replaceState(null,'',h);
+}
+function applyStep(){
+  var st=stepIdx<0?null:steps()[stepIdx];
+  nodeArr.forEach(function(n){n._el.classList.remove('active','dim');});
+  edges.forEach(function(e){
+    e._el.classList.remove('active','dim');e._path.setAttribute('marker-end','url(#arrow)');
+    if(e._label)e._label.classList.remove('active','dim');
+  });
+  groups.forEach(function(g){g._el.classList.remove('dim');});
+  lP.innerHTML='';
+  if(st){
+    var ns=new Set(st.nodes||[]),es=new Set(st.edges||[]),dim=ns.size>0||es.size>0;
+    nodeArr.forEach(function(n){
+      if(ns.has(n.id))n._el.classList.add('active');
+      else if(dim)n._el.classList.add('dim');
+    });
+    edges.forEach(function(e){
+      if(es.has(e.id)){
+        e._el.classList.add('active');
+        e._el.style.setProperty('--ec',colorOf(nodes[e.from]||{}));
+        e._path.setAttribute('marker-end','url(#arrowA)');
+        if(e._label)e._label.classList.add('active');
+        spawnPulses(e);
+      }else if(dim){
+        e._el.classList.add('dim');
+        if(e._label)e._label.classList.add('dim');
+      }
+    });
+    if(dim)groups.forEach(function(g){g._el.classList.add('dim');});
+  }
+  refreshPanel();
+  var d=document.getElementById('dots');
+  Array.prototype.forEach.call(d.children,function(el,i){el.classList.toggle('on',i===stepIdx);});
+  document.getElementById('ctr').textContent=stepIdx<0?'overview':(stepIdx+1)+' / '+steps().length;
+  setHash();
+}
+function spawnPulses(e){
+  var c=colorOf(nodes[e.from]||{});
+  for(var i=0;i<2;i++){
+    var el=document.createElementNS('http://www.w3.org/2000/svg','circle');
+    el.setAttribute('r','3.4');el.setAttribute('fill',c);el.setAttribute('class','pulse');
+    var am=document.createElementNS('http://www.w3.org/2000/svg','animateMotion');
+    am.setAttribute('dur','1.5s');am.setAttribute('repeatCount','indefinite');
+    am.setAttribute('begin',(i*-0.75)+'s');
+    var mp=document.createElementNS('http://www.w3.org/2000/svg','mpath');
+    mp.setAttribute('href','#p-'+e.id);
+    mp.setAttributeNS('http://www.w3.org/1999/xlink','xlink:href','#p-'+e.id);
+    am.appendChild(mp);el.appendChild(am);lP.appendChild(el);
+  }
+}
+function goto(i){
+  stepIdx=Math.max(-1,Math.min(i,steps().length-1));
+  applyStep();
+}
+function pause(){playing=false;clearTimeout(timer);setPlayIcon();}
+function play(){
+  if(playing){pause();return;}
+  if(!steps().length)return;
+  playing=true;setPlayIcon();
+  if(stepIdx>=steps().length-1||stepIdx<0)goto(0);
+  schedule();
+}
+function schedule(){
+  clearTimeout(timer);
+  var st=steps()[stepIdx];
+  var d=(st&&st.duration)||DUR;
+  timer=setTimeout(function(){
+    if(!playing)return;
+    if(stepIdx>=steps().length-1){pause();return;}
+    goto(stepIdx+1);schedule();
+  },d);
+}
+function setPlayIcon(){
+  document.getElementById('icoPlay').innerHTML=playing?
+    '<path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/>':'<path d="M7 4.5v15l13-7.5z"/>';
+}
+function setScenario(i){
+  pause();scIdx=Math.max(0,Math.min(i,scenarios.length-1));
+  Array.prototype.forEach.call(document.getElementById('tabs').children,function(el,j){
+    el.classList.toggle('on',j===scIdx);
+  });
+  buildDots();goto(-1);
+}
+function buildDots(){
+  var d=document.getElementById('dots');d.innerHTML='';
+  steps().forEach(function(_,i){
+    var b=document.createElement('button');b.className='dot';b.title='Step '+(i+1);
+    b.onclick=function(){pause();goto(i);};d.appendChild(b);
+  });
+}
+
+/* ================= controls wiring ================= */
+document.getElementById('bPrev').onclick=function(){pause();goto(stepIdx-1);};
+document.getElementById('bNext').onclick=function(){pause();goto(stepIdx+1);};
+document.getElementById('bPlay').onclick=play;
+document.getElementById('bStop').onclick=function(){pause();goto(-1);};
+document.addEventListener('keydown',function(e){
+  if(e.key==='ArrowRight'){pause();goto(stepIdx+1);}
+  else if(e.key==='ArrowLeft'){pause();goto(stepIdx-1);}
+  else if(e.key===' '){e.preventDefault();play();}
+  else if(e.key==='0'){pause();goto(-1);}
+});
+
+/* ================= init ================= */
+var tabs=document.getElementById('tabs');
+scenarios.forEach(function(sc,i){
+  var b=document.createElement('button');b.className='tab';b.textContent=sc.title||('Scenario '+(i+1));
+  b.onclick=function(){setScenario(i);};tabs.appendChild(b);
+});
+(function init(){
+  var m=/^#\/(\d+)\/(-?\d+)$/.exec(location.hash||'');
+  if(m){scIdx=Math.max(0,Math.min(+m[1],scenarios.length-1));}
+  Array.prototype.forEach.call(tabs.children,function(el,j){el.classList.toggle('on',j===scIdx);});
+  buildDots();fit();
+  goto(m?+m[2]:-1);
+})();
+})();
+</script>
+</body>
+</html>

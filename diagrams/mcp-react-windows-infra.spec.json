@@ -1,0 +1,109 @@
+{
+  "meta": {
+    "title": "MCP ReAct Agent · Infrastructure Topology",
+    "subtitle": "cloud agent · VPN tunnel · Windows VM pool",
+    "description": "Where the pieces live and how they interact. The chat UI, guardrails, ReAct agent and scratchpad run in the <b>cloud</b>; the reasoning LLM is an external API; the win32 MCP server + target desktop app run on <b>on-prem Windows VMs</b> managed as a pool by a VM broker. The agent reaches the VMs through a VPN tunnel. Two architecture views: the <b>cloud control plane</b> (reasoning & state interactions) and the <b>tool / MCP plane</b> (how a tool call crosses the trust boundary and drives the app)."
+  },
+  "config": { "stepDuration": 3000 },
+  "groups": [
+    { "id": "cloud", "label": "cloud · AWS region", "x": 200, "y": 90, "w": 780, "h": 480 },
+    { "id": "onprem", "label": "on-prem · Windows VM pool", "x": 1060, "y": 90, "w": 540, "h": 620 },
+    { "id": "vm1", "label": "VM-1 · active", "x": 1100, "y": 260, "w": 460, "h": 280 },
+    { "id": "vm2", "label": "VM-2 · idle", "x": 1100, "y": 560, "w": 460, "h": 120 }
+  ],
+  "nodes": [
+    { "id": "user", "label": "User", "sub": "browser", "kind": "user", "x": 30, "y": 250,
+      "desc": "The person asking the agent to research a Windows desktop app. Reaches the chat UI over public HTTPS." },
+    { "id": "ui", "label": "Chat UI", "sub": "streaming + traces", "kind": "browser", "x": 250, "y": 150,
+      "desc": "Web chat client, cloud-hosted. Public HTTPS endpoint; streams answers and exposes the agent trace." },
+    { "id": "guard", "label": "Guardrails", "sub": "prompt + scope", "kind": "auth", "x": 250, "y": 270,
+      "desc": "Prompt screening + app-scope allowlist. Runs in the cloud, in front of the agent." },
+    { "id": "agent", "label": "ReAct Agent", "sub": "reason · act · observe", "kind": "agent", "x": 470, "y": 270,
+      "desc": "The ReAct core. Each round: Thought → Act (MCP tool call) → Observe. Runs in the cloud." },
+    { "id": "llm", "label": "Reasoning LLM", "sub": "external API", "kind": "external", "x": 470, "y": 60,
+      "desc": "External hosted LLM API (e.g. OpenAI / Anthropic). Called over HTTPS from the cloud agent; not co-located with the VMs." },
+    { "id": "scratch", "label": "Scratchpad", "sub": "trace + screenshots", "kind": "db", "x": 700, "y": 270,
+      "desc": "Per-task working memory: Thoughts, Acts, Observations, every screenshot. Cloud-side; one record per task." },
+    { "id": "gateway", "label": "MCP Gateway", "sub": "tool router", "kind": "gateway", "x": 700, "y": 410,
+      "desc": "MCP client in the cloud runtime. Serializes tool calls, holds the tunnel connection, returns Observations to the agent." },
+    { "id": "tunnel", "label": "VPN Tunnel", "sub": "site-to-site", "kind": "auth", "x": 910, "y": 410,
+      "desc": "Encrypted site-to-site VPN between the cloud VPC and the on-prem network. All MCP traffic crosses here — the trust boundary." },
+    { "id": "broker", "label": "VM Broker", "sub": "pool scheduler", "kind": "k8s", "x": 1110, "y": 170,
+      "desc": "Picks an idle Windows VM from the pool, leases it for the task's lifetime, returns it to the pool when done. Tracks health + busy/idle state per VM." },
+    { "id": "mcpsrv1", "label": "MCP Server", "sub": "win32 · ctypes", "kind": "function", "x": 1120, "y": 290,
+      "desc": "The win32/ctypes MCP server on VM-1. Exposes open_app, interact, screenshot, get_ui_tree, diff_states. One instance per VM." },
+    { "id": "app1", "label": "Foo App", "sub": "native · running", "kind": "k8s", "x": 1360, "y": 290,
+      "desc": "The Foo.exe Windows desktop app, launched by the MCP server on VM-1. State lives here; only the tools observe it." },
+    { "id": "mcpsrv2", "label": "MCP Server", "sub": "idle · ready", "kind": "function", "x": 1120, "y": 590,
+      "desc": "Idle MCP server on VM-2. Ready to take the next task — broker will lease this VM when VM-1 is busy or fails." },
+    { "id": "monitor", "label": "Monitor", "sub": "metrics + health", "kind": "monitor", "x": 470, "y": 480,
+      "desc": "Cloud-side observability: per-task latency, tool-call success rate, VM health, tunnel uptime. Feeds alerts and the broker's pool view." }
+  ],
+  "edges": [
+    { "id": "i1", "from": "user", "to": "ui", "label": "HTTPS" },
+    { "id": "i2", "from": "ui", "to": "guard", "label": "prompt" },
+    { "id": "i3", "from": "guard", "to": "agent", "label": "scoped ask" },
+    { "id": "i4", "from": "agent", "to": "llm", "label": "reason", "kind": "async" },
+    { "id": "i5", "from": "agent", "to": "scratch", "label": "trace" },
+    { "id": "i6", "from": "agent", "to": "gateway", "label": "tool call" },
+    { "id": "i7", "from": "gateway", "to": "tunnel", "label": "MCP over VPN" },
+    { "id": "i8", "from": "tunnel", "to": "broker", "label": "route" },
+    { "id": "i9", "from": "broker", "to": "mcpsrv1", "label": "lease VM-1" },
+    { "id": "i10", "from": "mcpsrv1", "to": "app1", "label": "drive", "kind": "async" },
+    { "id": "i11", "from": "broker", "to": "mcpsrv2", "label": "standby", "kind": "async" },
+    { "id": "i12", "from": "mcpsrv1", "to": "tunnel", "label": "observation", "kind": "async",
+      "via": [[1080, 320], [910, 380]] },
+    { "id": "i13", "from": "gateway", "to": "agent", "label": "observation", "kind": "async" },
+    { "id": "i14", "from": "agent", "to": "monitor", "label": "metrics", "kind": "async" },
+    { "id": "i15", "from": "broker", "to": "monitor", "label": "pool health", "kind": "async",
+      "via": [[1110, 200], [1110, 80], [470, 80], [470, 460]] },
+    { "id": "i16", "from": "agent", "to": "ui", "label": "stream answer", "kind": "async",
+      "via": [[470, 380], [250, 380]] }
+  ],
+  "scenarios": [
+    {
+      "id": "control",
+      "title": "Cloud control plane",
+      "description": "The reasoning & state interactions <b>inside the cloud region</b>: how a user prompt flows through guardrails into the ReAct agent, how the agent talks to its LLM and scratchpad, and what gets sent to the monitor. No traffic leaves the cloud boundary in this view.",
+      "steps": [
+        { "title": "User → Chat UI", "nodes": ["user", "ui"], "edges": ["i1"],
+          "desc": "Public HTTPS from the user's browser to the cloud-hosted chat UI. This is the only internet-facing edge; everything downstream is inside the cloud region." },
+        { "title": "Chat UI ↔ Guardrails", "nodes": ["ui", "guard"], "edges": ["i2"],
+          "desc": "Every prompt is handed to guardrails before the agent sees it. Guardrails redact PII, screen for prompt injection, and bind the task to the app-scope allowlist (<code>Foo.exe</code>)." },
+        { "title": "Guardrails → Agent", "nodes": ["guard", "agent"], "edges": ["i3"],
+          "desc": "The sanitized, scoped ask reaches the ReAct agent. This edge is one-way in the prompt direction; the answer later comes back down the same chain." },
+        { "title": "Agent ↔ Reasoning LLM", "nodes": ["agent", "llm"], "edges": ["i4"],
+          "desc": "Each reasoning round the agent calls the external LLM API over HTTPS — sends the scratchpad + tool schemas, gets back a Thought and an Act (a tool call). The LLM lives outside the cloud region as a hosted API." },
+        { "title": "Agent ↔ Scratchpad", "nodes": ["agent", "scratch"], "edges": ["i5"],
+          "desc": "Every Thought, Act, and Observation is written to the cloud-side scratchpad. The agent reads the full scratchpad back each round — this is its working memory, one record per task." },
+        { "title": "Agent → Monitor", "nodes": ["agent", "monitor"], "edges": ["i14"],
+          "desc": "Per-task telemetry: round count, tool calls, latency, success/failure. The monitor is cloud-side observability — alerts and dashboards, no user-facing role." },
+        { "title": "Agent → Chat UI (answer)", "nodes": ["agent", "ui"], "edges": ["i16"],
+          "desc": "Once research is done the agent streams the synthesized report back to the chat UI, which renders it for the user with an expandable trace. Same cloud region; reverse direction on the prompt chain." }
+      ]
+    },
+    {
+      "id": "toolplane",
+      "title": "Tool / MCP plane",
+      "description": "How a tool call <b>crosses the trust boundary</b> and reaches the Windows desktop app. From the agent's gateway, through the VPN tunnel, into the VM broker, onto a leased VM's MCP server, and finally driving the native app. Observations flow back the same way.",
+      "steps": [
+        { "title": "Agent → MCP Gateway", "nodes": ["agent", "gateway"], "edges": ["i6"],
+          "desc": "The agent's Act (an <code>open_app</code>, <code>click</code>, <code>screenshot</code>…) is handed to the MCP gateway — the cloud-side client that holds the connection to the on-prem VMs." },
+        { "title": "Gateway ↔ VPN Tunnel", "nodes": ["gateway", "tunnel"], "edges": ["i7"],
+          "desc": "The gateway pushes the MCP call into the site-to-site VPN. This is the <b>cloud → on-prem trust boundary</b> — encrypted, authenticated, the edge the guardrails' scope was enforcing against." },
+        { "title": "Tunnel → VM Broker", "nodes": ["tunnel", "broker"], "edges": ["i8"],
+          "desc": "On the on-prem side the call lands at the VM broker, which decides which Windows VM handles it. The broker is the pool scheduler — it tracks busy/idle/health per VM." },
+        { "title": "Broker → MCP Server (VM-1)", "nodes": ["broker", "mcpsrv1"], "edges": ["i9"],
+          "desc": "The broker leases VM-1 (idle) for this task's lifetime and routes the tool call to its win32/ctypes MCP server. VM-1 is now <b>active</b> for this task." },
+        { "title": "MCP Server → Foo App", "nodes": ["mcpsrv1", "app1"], "edges": ["i10"],
+          "desc": "The win32 MCP server drives the native Foo app directly via the Windows API — <code>CreateProcess</code> to launch, <code>SendMessage</code> / UI automation to click and type, GDI for screenshots. No browser, no WebDriver." },
+        { "title": "Broker → VM-2 (standby)", "nodes": ["broker", "mcpsrv2"], "edges": ["i11"],
+          "desc": "VM-2 stays on standby — its MCP server is ready but idle. The broker would lease it for the next task, or fail over to it if VM-1's task errors out." },
+        { "title": "Observation returns", "nodes": ["mcpsrv1", "tunnel", "gateway", "agent"], "edges": ["i12", "i13"],
+          "desc": "Tool results (HWND, screenshot PNG, UI tree, diff) flow back from VM-1 through the tunnel to the gateway, then into the agent as the Observation for this round. Same path, reverse direction." },
+        { "title": "Pool health → Monitor", "nodes": ["broker", "monitor"], "edges": ["i15"],
+          "desc": "The broker reports per-VM state (busy / idle / failed) up to the cloud monitor so operators can see the pool's health at a glance — VM-1 leased, VM-2 idle, tunnel up." }
+      ]
+    }
+  ]
+}
